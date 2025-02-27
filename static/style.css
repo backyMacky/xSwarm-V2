@@ -1,0 +1,71 @@
+/* Custom styles for the AI Agent Pipeline Builder */
+
+.agent-node {
+    border: 2px solid #3b82f6;
+    padding: 1rem;
+    border-radius: 0.5rem;
+    background: white;
+    width: 200px;
+    z-index: 10;
+    position: absolute;
+}
+
+.agent-node.selected {
+    border-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+}
+
+.agent-node .remove-btn {
+    display: none;
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    background: #ef4444;
+    color: white;
+    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    text-align: center;
+    line-height: 20px;
+    cursor: pointer;
+}
+
+.agent-node:hover .remove-btn {
+    display: block;
+}
+
+.jtk-connector {
+    z-index: 9;
+}
+
+.jtk-endpoint {
+    z-index: 11;
+}
+
+#agent-library .agent-template {
+    cursor: grab;
+}
+
+#agent-library .agent-template:active {
+    cursor: grabbing;
+}
+
+.pipeline-canvas {
+    background: repeating-linear-gradient(
+        45deg,
+        #f8fafc,
+        #f8fafc 10px,
+        #f1f5f9 10px,
+        #f1f5f9 20px
+    );
+    min-height: 600px;
+    position: relative;
+}
+
+.jtk-drag-select * {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+       -moz-user-select: none;
+        -ms-user-select: none;
+            user-select: none;
+}
