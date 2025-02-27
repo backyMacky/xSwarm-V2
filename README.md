@@ -110,34 +110,72 @@ flowchart LR
 ### Agent Collaboration System
 
 ```mermaid
-flowchart TB
-    User[User Brief] --> KA[Keyword Analyst]
-    KA --> WR[Web Researcher]
-    KA --> DS[Data Scientist]
+flowchart TD
+    Start(Start Analysis) --> LoadAgents[Load Agent Definitions]
+    LoadAgents --> FilterAgents[Filter Selected Agents]
     
-    WR --> LA[Legal Advisor]
-    DS --> LA
+    subgraph AgentSetup[Agent Setup Process]
+        FilterAgents --> ValidateAgents[Validate Agent Configuration]
+        ValidateAgents --> InitAgents[Initialize Agent Instances]
+        InitAgents --> ConfigureLLM[Configure LLM Parameters]
+    end
     
-    WR --> LB[Librarian]
-    DS --> LB
+    ConfigureLLM --> SetupGroupChat[Setup Group Chat]
     
-    LA --> AI[Central Assistant]
-    LB --> AI
+    subgraph CollaborationProcess[Agent Collaboration Process]
+        SetupGroupChat --> InitiateChat[Initiate Multi-Agent Chat]
+        
+        subgraph MessageFlow[Message Flow]
+            InitiateChat --> FirstAgent[First Agent Response]
+            FirstAgent --> NextAgent[Next Agent Input/Response]
+            NextAgent --> Deliberation{Continued Deliberation?}
+            Deliberation -- Yes --> NextAgent
+            Deliberation -- No --> FinalizeDiscussion[Finalize Discussion]
+        end
+        
+        FinalizeDiscussion --> ExtractInsights[Extract Key Insights]
+    end
     
-    SV[Strategic Visionary] --> AI
-    RM[Risk Mitigator] --> AI
-    EG[Ethical Guardian] --> AI
-    CL[Cultural Liaison] --> AI
+    ExtractInsights --> FormatResults[Format Results]
+    FormatResults --> SaveResults[Save Analysis Results]
+    SaveResults --> End(End Analysis)
     
-    AI --> Result[Final Analysis]
+    subgraph AgentTypes[Agent Types]
+        KeywordAnalyst[Keyword Analyst]
+        WebResearcher[Web Researcher]
+        DataScientist[Data Scientist]
+        LegalAdvisor[Legal Advisor]
+        Strategist[Strategic Visionary]
+        RiskAnalyst[Risk Mitigator]
+        EthicalGuardian[Ethical Guardian]
+        Assistant[Central Coordinator]
+    end
     
-    classDef primary fill:#d4f1f9,stroke:#05a5d1,stroke-width:2px
-    classDef input fill:#e1f7d5,stroke:#6fbf73,stroke-width:2px
-    classDef output fill:#ffe0cc,stroke:#ff9e4e,stroke-width:2px
+    InitAgents -.-> AgentTypes
     
-    class User,Result input
-    class KA,WR,DS,LA,LB,AI primary
-    class SV,RM,EG,CL output
+    subgraph SpecializedAgents[Specialized Agent Categories]
+        Analysis[Analysis Agents]
+        Strategy[Strategy Agents]
+        Ethical[Ethical & Legal Agents]
+        Creative[Creative Agents]
+        Negotiation[Negotiation Agents]
+    end
+    
+    AgentTypes -.-> SpecializedAgents
+    
+    classDef process fill:#f9f7f7,stroke:#333,stroke-width:1px;
+    classDef setup fill:#dbe2ef,stroke:#333,stroke-width:1px;
+    classDef collaboration fill:#3f72af,stroke:#333,stroke-width:1px,color:white;
+    classDef agentNode fill:#f9a826,stroke:#333,stroke-width:1px;
+    classDef agentCategory fill:#a7c5eb,stroke:#333,stroke-width:1px;
+    classDef endpoint fill:#c7ffc7,stroke:#333,stroke-width:1px;
+    
+    class Start,End endpoint;
+    class LoadAgents,FilterAgents,FormatResults,SaveResults process;
+    class AgentSetup,ValidateAgents,InitAgents,ConfigureLLM setup;
+    class CollaborationProcess,SetupGroupChat,InitiateChat,MessageFlow,FirstAgent,NextAgent,Deliberation,FinalizeDiscussion,ExtractInsights collaboration;
+    class KeywordAnalyst,WebResearcher,DataScientist,LegalAdvisor,Strategist,RiskAnalyst,EthicalGuardian,Assistant agentNode;
+    class AgentTypes,SpecializedAgents,Analysis,Strategy,Ethical,Creative,Negotiation agentCategory;
 ```
 
 ## 📂 Project Structure
