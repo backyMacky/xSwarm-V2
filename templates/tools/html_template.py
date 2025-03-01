@@ -2123,13 +2123,14 @@ function handleFormResponse(response) {
 // Initialize Socket and Tracker
 // -------------------------
 $(document).ready(function() {
-    // Initialize Socket Handler
-    const socketHandler = new SocketHandler('https://xswarm.webhop.me', {
-        reconnectionAttempts: 5,
-        reconnectionDelay: 3500,
-        pingTimeout: 10000
-    });
-    window.socketHandler = socketHandler;
+    $.getJSON('/api/socket-url', function(data) {
+            const socketHandler = new SocketHandler(data.socket_url, {
+                reconnectionAttempts: 5,
+                reconnectionDelay: 3500,
+                pingTimeout: 10000
+            });
+            window.socketHandler = socketHandler;
+        });
 
     // Initialize EnhancedProgressTracker
     window.tracker = new EnhancedProgressTracker();

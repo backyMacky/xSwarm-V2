@@ -840,3 +840,8 @@ def download_analysis(filename):
             'status': 'error',
             'message': 'Error downloading analysis file'
         }), 500
+
+@app.route('/api/socket-url')
+def get_socket_url():
+    socket_url = os.getenv("PRODUCTION_URI")
+    return jsonify(socket_url=socket_url)

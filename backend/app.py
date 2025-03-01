@@ -17,10 +17,12 @@ TEMPLATES_DIR = os.path.join(BASE_DIR, "templates")  # 👈 Now looking TWO LEVE
 app = Flask(__name__, template_folder=TEMPLATES_DIR)
 
 print("Flask is looking for templates in:", app.template_folder)
+cors_origins = json.loads(os.getenv("PRODUCTION_ALLOWED_ORIGINS", '["http://localhost:5000"]'))
+
 
 limiter = Limiter(app)
 socketio = SocketIO(app, 
-    cors_allowed_origins=["https://xswarm.webhop.me", "http://192.168.50.166:5008", "https://procureai.tech"],
+    cors_allowed_origins=cors_origins,
     ping_timeout=360,
     ping_interval=45,
     async_mode='eventlet',
@@ -29,55 +31,59 @@ socketio = SocketIO(app,
     always_connect=True
 )
 
-''' Talisman(
-    app,
-    force_https=False,  # Force HTTPS (set to True in production)
-    strict_transport_security=True,  # Enable HSTS (set to True in production)
-    session_cookie_secure=True,  # Secure session cookies (set to True in production)
-    frame_options='ALLOW',
-    content_security_policy={
-        'default-src': "'self'",
-        'script-src': [
-            "'self'",
-            "'unsafe-inline'",  # Allow inline scripts (risky; avoid in production)
-            'cdnjs.cloudflare.com',
-            'cdn.jsdelivr.net'
-        ],
-        'style-src': [
-            "'self'",
-            "'unsafe-inline'",
-            'cdnjs.cloudflare.com',
-            'fonts.googleapis.com',
-            'cdn.jsdelivr.net',
-            'fonts.googleapis.com',
-            "https://cdnjs.cloudflare.com",
-            "https://fonts.googleapis.com"
-        ],
-        'img-src': "'self' data: https:",
-        'font-src': [
-            "'self'",
-            'cdnjs.cloudflare.com',
-            'fonts.gstatic.com',
-            'fonts.googleapis.com',
-            'fonts.gstatic.com',
-            "https://fonts.gstatic.com",
-            'data:',
-            'application/octet-stream'
-        ],
-        'connect-src': [
-            "'self'",
-            'wss://xswarm.webhop.me'  # Allow WebSocket connections to this domain
-        ],
-        'object-src': "'none'",  # Recommended security practice
-        'base-uri': "'self'",    # Recommended security practice
-        'worker-src': "'none'"   # Recommended security practice
-    },
-    feature_policy={
-        'geolocation': "'none'",
-        'camera': "'none'",
-        'microphone': "'none'"
-    }
-) '''
+if os.getenv("PRODUCTION_ENV", "False") == "True":
+    Talisman(
+        app,
+        force_https=True,  # Force HTTPS in production
+        strict_transport_security=True,
+        session_cookie_secure=True,
+        frame_options='ALLOW',
+        content_security_policy={
+            'default-src': "'self'",
+            'script-src': [
+                "'self'",
+                "'unsafe-inline'",
+                'cdnjs.cloudflare.com',
+                'cdn.jsdelivr.net'
+            ],
+            'style-src': [
+                "'self'",
+                "'unsafe-inline'",
+                'cdnjs.cloudflare.com',
+                'fonts.googleapis.com',
+                'cdn.jsdelivr.net',
+                'fonts.googleapis.com',
+                "https://cdnjs.cloudflare.com",
+                "https://fonts.googleapis.com"
+            ],
+            'img-src': "'self' data: https:",
+            'font-src': [
+                "'self'",
+                'cdnjs.cloudflare.com',
+                'fonts.gstatic.com',
+                'fonts.googleapis.com',
+                'fonts.gstatic.com',
+                "https://fonts.gstatic.com",
+                'data:',
+                'application/octet-stream'
+            ],
+            'connect-src': [
+                "'self'",
+                'wss://xswarm.webhop.me'
+            ],
+            'object-src': "'none'",
+            'base-uri': "'self'",
+            'worker-src': "'none'"
+        },
+        feature_policy={
+            'geolocation': "'none'",
+            'camera': "'none'",
+            'microphone': "'none'"
+        }
+    )
+else:
+    # In non-production environments, you might disable or use a different configuration
+    print("PRODUCTION_ENV is False: Skipping Talisman configuration.")
 
 # Initialize configuration
 config = Config()
