@@ -662,6 +662,7 @@ class WebScraper:
                 f"&q={requests.utils.quote(query)}"  # URL-encode the query
                 f"&num={limit * 2}"  # Fetch extra results for filtering
             )
+            time.sleep(self.config.SCRAPER_RATE_LIMIT_DELAY) # sleep for the rate limit
 
             response = requests.get(search_url, headers=self._get_headers())
             logging.info(f"Google Search URL: {search_url}") # Log
