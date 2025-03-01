@@ -619,8 +619,10 @@ class BusinessAnalyzer:
         # Get expert insights from Librarian Agent if enabled
         expert_advice = ""
         if self.config.LIBRARIAN_ENABLED and hasattr(self, 'librarian'):
+            # Ensure the content is a string to avoid issues with non-string types
+            message_content = str(f'Provide expert insights for {mode} analysis regarding: {project_brief}')
             librarian_response = self.librarian.process_message({
-                'content': f'Provide expert insights for {mode} analysis regarding: {project_brief}'
+                'content': message_content
             })
             expert_advice = librarian_response.get('content', 'No expert advice available.')
             self.log_message(f"Expert Advice:\n{expert_advice}\n")

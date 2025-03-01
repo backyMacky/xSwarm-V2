@@ -326,7 +326,8 @@ class LibrarianAgent(autogen.AssistantAgent):
     def _process_content_item(self, content_item: Any, citation_index: int, citations: List[str], metrics: Dict) -> List[str]:
         """Process a single content item, extracting citations if available."""
         formatted_item = []
-        formatted_item.append(content_item.text.strip())
+        # Convert to string before stripping to ensure it works for non-string types.
+        formatted_item.append(str(content_item.text).strip())
 
         if hasattr(content_item, 'annotations'):
             for annotation in content_item.annotations:
