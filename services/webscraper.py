@@ -2,6 +2,7 @@ from core import *
 from services.domain_cache import DomainCache
 import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor
+import threading  # Add this import
 
 class WebScraper:
     """Enhanced web scraping with smart caching, content analysis and trusted source handling"""

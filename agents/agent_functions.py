@@ -1,5 +1,4 @@
 from core import *
-from services.business_analyzer import BusinessAnalyzer
 from agents.agent_factory import AgentFactory
 
 class AgentFunctionHandler:
