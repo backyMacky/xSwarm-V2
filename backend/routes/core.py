@@ -4,7 +4,7 @@ from agents.agent_factory import AgentFactory
 from templates.tools.html_template import *
 from services.business_analyzer import BusinessAnalyzer
 from services.webscraper import WebScraper
-from utils.textmanipulation import *
+from services.utils.textmanipulation import *
 
 @app.route('/', methods=['GET'])
 @login_required
@@ -845,3 +845,251 @@ def download_analysis(filename):
 def get_socket_url():
     socket_url = os.getenv("PRODUCTION_URI")
     return jsonify(socket_url=socket_url)
+
+
+@app.route('/api/webscrape', methods=['POST'])
+def api_webscrape():
+    """
+    Flexible API endpoint for web scraping with various methods and scrapers.
+    
+    Expected JSON payload:
+    {
+        "query": "string or array of strings with keywords",
+        "method": "search" or "articles" or "url" (default: "search"),
+        "limit": optional int (default: 5),
+        "include_content": optional bool (default: true for "search" method),
+        "url": required string when method is "url",
+        "scraper_method": optional "beautifulsoup" or "selenium" or "playwright" (default: "beautifulsoup")
+    }
+    
+    Returns:
+    {
+        "status": "success" or "error",
+        "results": [array of results] or "articles": [array of articles],
+        "metadata": {
+            "total_results": int,
+            "execution_time": float,
+            "method": string,
+            "scraper_method": string
+        }
+    }
+    """
+    try:
+        # Get request data and initialize timer
+        start_time = time.time()
+        data = request.get_json()
+        
+        if not data:
+            return jsonify({
+                'status': 'error',
+                'message': 'Missing JSON data in request'
+            }), 400
+            
+        # Extract method parameters
+        method = data.get('method', 'search').lower()
+        valid_methods = ['search', 'articles', 'url']
+        
+        if method not in valid_methods:
+            return jsonify({
+                'status': 'error',
+                'message': f'Invalid method. Must be one of: {", ".join(valid_methods)}'
+            }), 400
+            
+        # Extract scraper method parameter
+        scraper_method = data.get('scraper_method', WebScraper.METHOD_BEAUTIFULSOUP).lower()
+        valid_scraper_methods = [
+            WebScraper.METHOD_BEAUTIFULSOUP,
+            WebScraper.METHOD_SELENIUM,
+            WebScraper.METHOD_PLAYWRIGHT
+        ]
+        
+        if scraper_method not in valid_scraper_methods:
+            return jsonify({
+                'status': 'error',
+                'message': f'Invalid scraper_method. Must be one of: {", ".join(valid_scraper_methods)}'
+            }), 400
+            
+        # Initialize the scraper
+        scraper = WebScraper(Config())
+        
+        # Set default scraper method
+        if scraper_method != WebScraper.METHOD_BEAUTIFULSOUP:
+            scraper.set_default_method(scraper_method)
+        
+        # Method-specific processing
+        if method == 'url':
+            # Direct URL scraping
+            url = data.get('url')
+            if not url:
+                return jsonify({
+                    'status': 'error',
+                    'message': 'URL parameter is required for "url" method'
+                }), 400
+                
+            query = data.get('query', '')  # Optional for url method
+            content = scraper.scrape_url(url, query, method=scraper_method)
+            
+            if not content:
+                return jsonify({
+                    'status': 'error',
+                    'message': 'Failed to scrape content from URL',
+                    'url': url
+                }), 404
+                
+            result = {
+                'status': 'success',
+                'content': content,
+                'metadata': {
+                    'method': 'url',
+                    'scraper_method': scraper_method,
+                    'url': url,
+                    'execution_time': time.time() - start_time
+                }
+            }
+            
+        else:
+            # Methods that require a query
+            query = data.get('query')
+            if not query:
+                return jsonify({
+                    'status': 'error',
+                    'message': 'Query parameter is required'
+                }), 400
+                
+            # Handle both string and array formats for query
+            if isinstance(query, list):
+                query = ' '.join(query)
+            else:
+                query = str(query)
+                
+            # Get optional parameters
+            limit = min(int(data.get('limit', 5)), 10)  # Cap at 10 results
+            
+            if method == 'search':
+                # Google search method
+                include_content = bool(data.get('include_content', True))
+                search_results = scraper.google_search(query, limit=limit)
+                
+                # Process results into a structured format
+                processed_results = []
+                
+                for result in search_results:
+                    item = {
+                        'url': result['url'],
+                        'domain': result['domain'],
+                        'title': result.get('title', ''),
+                        'snippet': result.get('snippet', ''),
+                        'trusted': result.get('trusted', False)
+                    }
+                    
+                    # Optionally fetch full content
+                    if include_content:
+                        content = scraper.scrape_url(result['url'], query, method=scraper_method)
+                        item['content'] = content
+                        
+                    processed_results.append(item)
+                
+                result = {
+                    'status': 'success',
+                    'results': processed_results,
+                    'metadata': {
+                        'total_results': len(processed_results),
+                        'method': 'search',
+                        'scraper_method': scraper_method,
+                        'query': query,
+                        'execution_time': time.time() - start_time
+                    }
+                }
+                
+            elif method == 'articles':
+                # Article gathering method
+                articles = scraper.gather_articles(query, limit=limit, method=scraper_method)
+                
+                result = {
+                    'status': 'success',
+                    'articles': articles,
+                    'metadata': {
+                        'total_articles': len(articles),
+                        'method': 'articles',
+                        'scraper_method': scraper_method,
+                        'query': query,
+                        'execution_time': time.time() - start_time
+                    }
+                }
+        
+        # Return the result
+        return jsonify(result)
+        
+    except Exception as e:
+        logger.error(f"API WebScrape error: {str(e)}")
+        return jsonify({
+            'status': 'error',
+            'message': f'Error processing request: {str(e)}',
+            'execution_time': time.time() - start_time if 'start_time' in locals() else None
+        }), 500
+
+# Add a GET method to provide usage documentation
+@app.route('/api/webscrape', methods=['GET'])
+def api_webscrape_docs():
+    """Return documentation for the webscrape API endpoint"""
+    return jsonify({
+        'status': 'success',
+        'documentation': {
+            'description': 'API for web scraping based on keywords or URLs',
+            'methods': {
+                'search': {
+                    'description': 'Search the web for keywords and optionally get content',
+                    'required_params': ['query'],
+                    'optional_params': ['limit', 'include_content', 'scraper_method']
+                },
+                'articles': {
+                    'description': 'Gather full article content based on keywords',
+                    'required_params': ['query'],
+                    'optional_params': ['limit', 'scraper_method']
+                },
+                'url': {
+                    'description': 'Scrape a specific URL directly',
+                    'required_params': ['url'],
+                    'optional_params': ['query', 'scraper_method']
+                }
+            },
+            'scraper_methods': {
+                'beautifulsoup': {
+                    'description': 'Default method using requests and BeautifulSoup (fastest, works for most sites)'
+                },
+                'selenium': {
+                    'description': 'Uses Selenium WebDriver for JavaScript-heavy sites'
+                },
+                'playwright': {
+                    'description': 'Uses Playwright for modern web scraping with better performance'
+                }
+            },
+            'examples': [
+                {
+                    'description': 'Search for keywords',
+                    'request': {
+                        'method': 'search',
+                        'query': 'artificial intelligence trends',
+                        'limit': 3
+                    }
+                },
+                {
+                    'description': 'Gather articles with Selenium for JavaScript-heavy sites',
+                    'request': {
+                        'method': 'articles',
+                        'query': 'blockchain technology',
+                        'scraper_method': 'selenium'
+                    }
+                },
+                {
+                    'description': 'Scrape specific URL with Playwright',
+                    'request': {
+                        'method': 'url',
+                        'url': 'https://example.com/article',
+                        'query': 'optional keywords to extract relevant text',
+                        'scraper_method': 'playwright'
+                    }
+                }
+            ]
+        }
+    })

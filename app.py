@@ -1,5 +1,12 @@
-﻿#import eventlet
-# eventlet.monkey_patch()
+﻿# import ssl
+#if not hasattr(ssl, 'wrap_socket'):
+#    #ssl.wrap_socket = ssl.SSLSocket
+#import eventlet.green.thread as green_thread
+#if not hasattr(green_thread, 'daemon_threads_allowed'):
+#    green_thread.daemon_threads_allowed = True  # or set it to a suitable default value
+#import eventlet
+#eventlet.monkey_patch()
+
 
 from core import *
 
@@ -213,6 +220,7 @@ from agents.agent_factory import *
 # Business Analyzer
 # -----------------------------------
 
+from services.utils.progressmonitor import *
 from services.business_analyzer import BusinessAnalyzer
 
 # -----------------------------------
@@ -266,8 +274,6 @@ def validate_form_data(project_brief, selected_agents, temperature, max_round):
     return errors
 
 # Add this new class to your Python code, before the Flask routes
-
-from utils.progress_monitor import ProgressMonitor
 
 import backend.socketio.socketio
 import backend.routes.core

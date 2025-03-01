@@ -10,7 +10,7 @@ def run_app():
     while True:
         try:
             print("Starting app.py...")
-            process = subprocess.Popen([sys.executable, "app/app.py"], stdout=sys.stdout, stderr=sys.stderr)
+            process = subprocess.Popen([sys.executable, "app.py"], stdout=sys.stdout, stderr=sys.stderr)
             process.wait()
             time.sleep(5)
         except KeyboardInterrupt:

@@ -1,5 +1,7 @@
 from core import *
 from services.domain_cache import DomainCache
+import concurrent.futures
+from concurrent.futures import ThreadPoolExecutor
 
 class WebScraper:
     """Enhanced web scraping with smart caching, content analysis and trusted source handling"""
@@ -23,7 +25,7 @@ class WebScraper:
         self.log_file = os.path.join(self.logs_dir, f'scraper_log_{timestamp}.txt')
         self.cache_file = os.path.join(self.logs_dir, f'cache_info_{timestamp}.json')
 
-        #cache index
+        # Cache index
         self.cache_index_file = os.path.join(self.cache_dir, 'cache_index.json')
         self.cache_index = self._load_cache_index()
         
@@ -40,7 +42,14 @@ class WebScraper:
             'keywords': defaultdict(float),
             'url_data': {}
         }
+        
+        # Add parallel processing configuration
+        self.max_workers = getattr(config, 'SCRAPER_MAX_WORKERS', 5)
+        
+        # Add threading lock for thread safety
+        self.lock = threading.RLock()
 
+    # Most of the original methods remain the same
     def _load_cache_index(self):
         """Load or create cache index"""
         try:
@@ -58,6 +67,7 @@ class WebScraper:
         except Exception as e:
             self.logger.error(f"Error loading cache index: {str(e)}")
             return {'urls': {}, 'queries': {}, 'metadata': {}}
+            
     def _update_cache_index(self, url: str):
         """Update cache index with domain information"""
         domain = urlparse(url).netloc
@@ -165,48 +175,46 @@ class WebScraper:
             bool: True if request can proceed, False if throttling is active
         """
         try:
-            if domain in self.domain_last_access:
-                last_access = self.domain_last_access[domain]
-                time_since_last = time.time() - last_access
+            with self.lock:  # Thread safety for domain access times
+                if domain in self.domain_last_access:
+                    last_access = self.domain_last_access[domain]
+                    time_since_last = time.time() - last_access
+                
+                    # Log the time since last access
+                    self.logger.debug(f"Time since last access for {domain}: {time_since_last:.2f}s")
+                
+                    if time_since_last < self.config.SCRAPER_RATE_LIMIT_DELAY:
+                        delay_time = self.config.SCRAPER_RATE_LIMIT_DELAY - time_since_last
+                        self.logger.info(
+                            f"Rate limiting {domain} - waiting {delay_time:.2f}s "
+                            f"(Last access: {time_since_last:.2f}s ago)"
+                        )
+                    
+                        # Update domain stats if available
+                        if hasattr(self, 'domain_stats') and domain in self.domain_stats.get('unknown', {}):
+                            self.domain_stats['unknown'][domain]['blocks'] = \
+                                self.domain_stats['unknown'][domain].get('blocks', 0) + 1
+                    
+                        time.sleep(delay_time)
+                    
+                        # Log after delay
+                        self.logger.debug(f"Rate limit delay completed for {domain}")
+                    
+                # Update last access time
+                current_time = time.time()
+                self.domain_last_access[domain] = current_time
             
-                # Log the time since last access
-                self.logger.debug(f"Time since last access for {domain}: {time_since_last:.2f}s")
+                # Log access update
+                self.logger.debug(
+                    f"Updated last access time for {domain} to {datetime.fromtimestamp(current_time).isoformat()}"
+                )
             
-                if time_since_last < self.config.SCRAPER_RATE_LIMIT_DELAY:
-                    delay_time = self.config.SCRAPER_RATE_LIMIT_DELAY - time_since_last
-                    self.logger.info(
-                        f"Rate limiting {domain} - waiting {delay_time:.2f}s "
-                        f"(Last access: {time_since_last:.2f}s ago)"
-                    )
-                
-                    # Update domain stats if available
-                    if hasattr(self, 'domain_stats') and domain in self.domain_stats.get('unknown', {}):
-                        self.domain_stats['unknown'][domain]['blocks'] = \
-                            self.domain_stats['unknown'][domain].get('blocks', 0) + 1
-                
-                    time.sleep(delay_time)
-                
-                    # Log after delay
-                    self.logger.debug(f"Rate limit delay completed for {domain}")
-                
-            # Update last access time
-            current_time = time.time()
-            self.domain_last_access[domain] = current_time
-        
-            # Log access update
-            self.logger.debug(
-                f"Updated last access time for {domain} to {datetime.fromtimestamp(current_time).isoformat()}"
-            )
-        
-            return True
+                return True
 
         except Exception as e:
             error_msg = f"Error in rate limiting for {domain}: {str(e)}"
             self.logger.error(error_msg)
-        
-            # Log to the file using existing method
-            self.log_message(error_msg)
-        
+            
             # In case of error, be conservative and suggest throttling
             return False
 
@@ -325,7 +333,8 @@ class WebScraper:
             domain = urlparse(url).netloc
             if domain in self.config.SCRAPER_BLOCKED_DOMAINS:
                 self.logger.warning(f"Blocked domain access attempt: {domain}")
-                self.results['errors'] += 1
+                with self.lock:
+                    self.results['errors'] += 1
                 return ""
 
             # Cache handling
@@ -386,14 +395,16 @@ class WebScraper:
             self.domain_cache.set(url, cache_data)
         
             # Update metrics
-            self.results['pages_scraped'] += 1
+            with self.lock:
+                self.results['pages_scraped'] += 1
             self.logger.info(f"Successfully scraped {url}")
         
             return formatted_content
 
         except Exception as e:
             self.logger.error(f"Error scraping {url}: {str(e)}")
-            self.results['errors'] += 1
+            with self.lock:
+                self.results['errors'] += 1
             return ""
 
     def _extract_fallback_content(self, soup: BeautifulSoup) -> str:
@@ -415,9 +426,10 @@ class WebScraper:
         return content[:self.config.SCRAPER_EXCERPT_LENGTH] + "..." if content else ""
 
     def _update_keyword_scores(self, keywords: List[Tuple[str, float]]):
-        """Update keyword scores in results"""
-        for keyword, score in keywords:
-            self.results['keywords'][keyword] += score
+        """Update keyword scores in results with thread safety"""
+        with self.lock:
+            for keyword, score in keywords:
+                self.results['keywords'][keyword] += score
 
     def google_search(self, query: str, limit: int = 4) -> list:
         """Perform Google Custom Search with domain filtering"""
@@ -469,37 +481,88 @@ class WebScraper:
             if valid_urls > 0:
                 self.logger.info(f"Found {valid_urls} valid search results for: {query}")
             
-            return urls[:5]
+            return urls[:limit]
             
         except Exception as e:
             self.logger.error(f"Google search error: {str(e)}")
             return []
 
-    def gather_articles(self, query: str, limit: int = 5) -> list:
-        """Gather and analyze articles from multiple sources"""
-        self.logger.info(f"Starting article gathering for query: '{query}'")
+    def gather_articles_parallel(self, query: str, limit: int = 5) -> list:
+        """
+        Gather and analyze articles from multiple sources in parallel.
+        
+        Args:
+            query (str): Search query
+            limit (int, optional): Maximum number of articles to gather
+            
+        Returns:
+            list: List of formatted article contents
+        """
+        self.logger.info(f"Starting parallel article gathering for query: '{query}'")
+        
+        # Get search results first
+        search_results = self.google_search(query, limit=limit)
+        
+        # Track trusted and general counts for logging
+        trusted_count = 0
+        general_count = 0
         articles = []
         
-        search_results = self.google_search(query, limit=limit)
-        trusted_count = general_count = 0
-        
-        for result in search_results:
+        # Define worker function for parallel execution
+        def scrape_worker(result):
+            nonlocal trusted_count, general_count
             content = self.scrape_url(result['url'], query)
             if content:
-                if result['trusted']:
-                    trusted_count += 1
-                else:
-                    general_count += 1
-                articles.append(content)
+                with self.lock:
+                    if result['trusted']:
+                        trusted_count += 1
+                    else:
+                        general_count += 1
+                return content
+            return None
+        
+        # Use ThreadPoolExecutor for parallel processing
+        with ThreadPoolExecutor(max_workers=min(self.max_workers, len(search_results))) as executor:
+            # Map the worker function to all search results
+            future_to_url = {executor.submit(scrape_worker, result): result for result in search_results}
             
-            if len(articles) >= limit:
-                break
+            # Collect results as they complete
+            for future in concurrent.futures.as_completed(future_to_url):
+                try:
+                    content = future.result()
+                    if content:
+                        articles.append(content)
+                        
+                        # Stop if we have enough articles
+                        if len(articles) >= limit:
+                            # Cancel remaining futures
+                            for f in future_to_url:
+                                if not f.done():
+                                    f.cancel()
+                            break
+                except Exception as e:
+                    self.logger.error(f"Error in worker thread: {str(e)}")
         
         if articles:
-            self.logger.info(f"Collection complete: {trusted_count} trusted and {general_count} general articles")
+            self.logger.info(f"Parallel collection complete: {trusted_count} trusted and {general_count} general articles")
             self._save_cache_info()
         
         return articles
+
+    # Original method for backward compatibility
+    def gather_articles(self, query: str, limit: int = 5) -> list:
+        """
+        Gather and analyze articles from multiple sources.
+        Maintains the original interface but uses parallel processing internally.
+        
+        Args:
+            query (str): Search query
+            limit (int, optional): Maximum number of articles to gather
+            
+        Returns:
+            list: List of formatted article contents
+        """
+        return self.gather_articles_parallel(query, limit)
 
     def _save_cache_info(self):
         """Save detailed cache information"""
@@ -521,15 +584,3 @@ class WebScraper:
         
         with open(self.cache_file, 'w', encoding='utf-8') as f:
             json.dump(cache_info, f, indent=4)
-
-    def get_cache_stats(self) -> dict:
-        """Get comprehensive cache statistics"""
-        stats = {
-            'total_cached': len(self.cache),
-            'domains_cached': len(set(urlparse(url.split('_')[0]).netloc for url in self.cache.keys())),
-            'cache_size_mb': sum(len(v[1]) for v in self.cache.values()) / (1024 * 1024),
-            'total_pages_scraped': self.results['pages_scraped'],
-            'total_errors': self.results['errors'],
-            'timestamp': datetime.now().isoformat()
-        }
-        return stats
