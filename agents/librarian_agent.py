@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 from typing import Dict, List, Any
 from openai import OpenAI
+from services.utils.markdown_converter import *
 
 logger = logging.getLogger(__name__)
 
