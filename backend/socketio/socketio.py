@@ -3,6 +3,8 @@ from backend.app import *
 from agents.agent_factory import AgentFactory
 from services.business_analyzer import BusinessAnalyzer
 
+logger = logging.getLogger(__name__)
+
 def get_selected_agents(selected_agents_raw):
     """Update function to use new validation"""
     selected_agents = []
@@ -39,20 +41,45 @@ def validate_form_data(project_brief, selected_agents, temperature, max_round):
 running_analyses = {}
 clients = {}
 
+@socketio.on_error_default
+def default_error_handler(e):
+    logger = logging.getLogger(__name__)
+    logger.error(f"SocketIO default error: {str(e)}")
+    logger.error(f"Traceback: {traceback.format_exc()}")
+    
+    emit('form_response', {
+        'status': 'error',
+        'result': f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">System Error: {str(e)}</div>',
+        'request_id': 'error_handler'
+    }, room=request.sid)
+
 @socketio.on('submit_form')
 def handle_form_submission(data):
+    # Initialize logger at the beginning of the function
+    logger = logging.getLogger(__name__)
+    
     ip = request.remote_addr
-    TESTING = False
+    TESTING_WEBSOCKET = os.getenv('TESTING_WEBSOCKET', 'False').lower() == 'true'
     
     if ip in running_analyses and running_analyses[ip]:
         emit('form_response', {'status': 'error', 'message': 'Analysis already in progress'}, room=request.sid)
         return
 
-    logger = logging.getLogger(__name__)
     logger.info(f"\n{'='*50}\nWebSocket submission received from {request.sid}")
 
-    # Parse form data with validation
+    # Set default value for analysis_state to avoid potential reference errors
+    analysis_state = {
+        'execution_metadata': {
+            'start_time': datetime.now(),
+            'client_ip': ip,
+            'request_id': os.urandom(8).hex()
+        }
+    }
+    
+    running_analyses[ip] = True
+    
     try:
+        # Parse form data with validation
         analysis_state = {
             'is_test_mode': False,
             'form_data': {
@@ -77,9 +104,6 @@ def handle_form_submission(data):
             }
         }
         
-        
-        
-        running_analyses[ip] = True
         emit('form_response', {'status': 'received'}, room=request.sid)
         socketio.send({'status': 'ok'})  # Direct acknowledgment
 
@@ -134,7 +158,7 @@ def handle_form_submission(data):
             }, room=request.sid)
             return
 
-        if TESTING:
+        if TESTING_WEBSOCKET:
            time.sleep(5)  # Simulate processing time
            test_response = {
                'status': 'success',

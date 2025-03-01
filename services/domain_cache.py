@@ -1,4 +1,6 @@
 from core import *
+import logging
+logger = logging.getLogger(__name__)
 
 class DomainCache:
     """Enhanced domain-aware caching system with TTL and domain filtering."""

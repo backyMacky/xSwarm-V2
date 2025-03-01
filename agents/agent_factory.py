@@ -1,5 +1,8 @@
 from core import *
 from agents.librarian_agent import LibrarianAgent
+import logging
+logger = logging.getLogger(__name__)
+
 
 class AgentFactory:
     """
@@ -294,11 +297,13 @@ class AgentFactory:
                 
             logger.info(f"Successfully created agent '{name}' version '{agent_def['version']}'")
             
-            # Add creation metadata
+            hash_input = f"{agent_def['name']}_{agent_def['version']}_{system_message}"
+            config_hash = hashlib.md5(hash_input.encode()).hexdigest()
+        
             agent._metadata = {
                 'created_at': datetime.now().isoformat(),
                 'version': agent_def['version'],
-                'config_hash': hash(frozenset(config.__dict__.items()))
+                'config_hash': config_hash
             }
             
             return agent

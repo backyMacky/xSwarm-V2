@@ -171,22 +171,6 @@ def markdown_to_html(markdown_text: str, add_container: bool = True) -> str:
         escaped_text = markdown_text.replace('<', '&lt;').replace('>', '&gt;')
         return f'<div class="text-gray-700 whitespace-pre-wrap">{escaped_text}</div>'
 
-def format_agent_name(name: str) -> str:
-    """
-    Format agent name by replacing underscores with spaces and capitalizing words.
-    
-    Args:
-        name (str): The agent name to format
-        
-    Returns:
-        str: Formatted agent name
-    """
-    # Split by underscores and capitalize each word
-    words = name.replace('_', ' ').split()
-    capitalized_words = [word.capitalize() for word in words]
-    return ' '.join(capitalized_words)
-
-
 from services.webscraper import WebScraper
 
 from services.keyword_analyzer import KeywordAnalyzer

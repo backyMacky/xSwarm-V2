@@ -1,5 +1,8 @@
 from core import *
 from agents.agent_factory import AgentFactory
+import logging
+logger = logging.getLogger(__name__)
+
 
 class AgentFunctionHandler:
     """

@@ -1,4 +1,6 @@
 from core import *
+import logging
+logger = logging.getLogger(__name__)
 
 class OpenAIAssistant:
     """Handles interaction with OpenAI Assistant"""

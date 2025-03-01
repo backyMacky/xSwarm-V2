@@ -7,8 +7,11 @@ from services.financial_data_retriever import FinancialDataRetriever
 from services.utils.progressmonitor import *
 from agents.librarian_agent import LibrarianAgent
 from agents.agent_functions import AgentFunctionHandler
+from agents.agent_factory import AgentFactory
+
 import threading  # Add this import
 import logging
+logger = logging.getLogger(__name__)
 
 class BusinessAnalyzer:
     """Handles multi-agent analysis using AutoGen"""
@@ -26,6 +29,12 @@ class BusinessAnalyzer:
         self.keyword_analyzer = KeywordAnalyzer()
         self.progress_monitor = ProgressMonitor()
         self.logger = logging.getLogger(__name__)
+
+        # Add this in the __init__ method
+        self.execution_metadata = {
+            'start_time': datetime.now(),
+            'request_id': os.urandom(8).hex()
+        }
 
         # Generate log filename
         self.log_file_path = generate_log_filename()
@@ -1251,6 +1260,21 @@ class BusinessAnalyzer:
                     error_message = f"Error processing feedback: {str(e)}"
                     logging.error(error_message)
                     return f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">{error_message}</div>'
+    
+    def format_agent_name(name: str) -> str:
+        """
+        Format agent name by replacing underscores with spaces and capitalizing words.
+    
+        Args:
+            name (str): The agent name to format
+        
+        Returns:
+            str: Formatted agent name
+        """
+        # Split by underscores and capitalize each word
+        words = name.replace('_', ' ').split()
+        capitalized_words = [word.capitalize() for word in words]
+        return ' '.join(capitalized_words)
 
     def run_analysis(self, project_brief: str, focus_areas: Optional[List[str]] = None, mode: str = 'project', model: str = None, temperature: float = None, max_round: int = None) -> str:
         """

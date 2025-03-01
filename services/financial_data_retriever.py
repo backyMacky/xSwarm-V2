@@ -1,4 +1,6 @@
 from core import *
+import logging
+logger = logging.getLogger(__name__)
 
 class FinancialDataRetriever:
     """Retrieves financial data based on focus areas like sectors, industries, company names, or ticker symbols."""

@@ -1,4 +1,9 @@
 from core import *
+import logging
+from typing import List, Dict
+from nltk.tokenize import word_tokenize
+from nltk.corpus import stopwords
+from collections import Counter
 
 class KeywordAnalyzer:
     """Handles keyword extraction and analysis optimized for project brief analysis."""
@@ -72,12 +77,12 @@ class KeywordAnalyzer:
     def extract_keywords(self, text: str, method: str = "combined", openai_client=None, mode: str = "project") -> List[str]:
         """
         Extract keywords using specified method.
-        
+    
         Args:
             text (str): Text to analyze
             method (str): "traditional" or "chat" or "combined"
             openai_client: OpenAI client for chat method
-            
+        
         Returns:
             List[str]: Extracted keywords
         """
@@ -169,25 +174,26 @@ class KeywordAnalyzer:
             # Input validation
             if not text or not text.strip():
                 return []
-                
+            
             if method not in ["traditional", "chat", "combined"]:
                 self.logger.warning(f"Invalid method '{method}', falling back to traditional")
                 method = "traditional"
-                
-            mode_context = self.mode_context.get(mode, {})  # Use existing mode_context dict
+            
+            current_mode_context = mode_context.get(mode, {})  # Use the local variable instead of self.mode_context
 
             if method == "chat" and openai_client:
-                return self._extract_chat_keywords(text, openai_client, mode_context)
+                return self._extract_chat_keywords(text, openai_client, current_mode_context)
             elif method == "combined" and openai_client:
-                chat_keywords = self._extract_chat_keywords(text, openai_client, mode_context)
-                trad_keywords = self._extract_traditional_keywords(text, mode_context)
+                chat_keywords = self._extract_chat_keywords(text, openai_client, current_mode_context)
+                trad_keywords = self._extract_traditional_keywords(text, current_mode_context)
                 return self._merge_keywords(chat_keywords, trad_keywords)
+        
+            return self._extract_traditional_keywords(text, current_mode_context)
             
-            return self._extract_traditional_keywords(text, mode_context)
-                
         except Exception as e:
             self.logger.error(f"Keyword extraction error: {str(e)}")
             return self._extract_traditional_keywords(text, {})
+
     def _merge_keywords(self, chat_keywords: List[str], trad_keywords: List[str]) -> List[str]:
         """Merge and filter keywords with quality control."""
         if not chat_keywords:

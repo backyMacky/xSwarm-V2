@@ -5,6 +5,8 @@ from templates.tools.html_template import *
 from services.business_analyzer import BusinessAnalyzer
 from services.webscraper import WebScraper
 from services.utils.textmanipulation import *
+import logging
+logger = logging.getLogger(__name__)
 
 @app.route('/', methods=['GET'])
 @login_required
