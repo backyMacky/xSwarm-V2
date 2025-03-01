@@ -2,7 +2,7 @@ from core import *
 from agents.agent_factory import AgentFactory
 import logging
 logger = logging.getLogger(__name__)
-
+from services.business_analyzer import BusinessAnalyzer
 
 class AgentFunctionHandler:
     """

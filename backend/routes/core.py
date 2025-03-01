@@ -553,11 +553,11 @@ def save_pipeline():
         pipeline_data = request.get_json()
         with open('pipeline.json', 'w') as f:
             json.dump(pipeline_data, f, indent=4)
-        toastr.success('Pipeline saved successfully')
+        # toastr.success('Pipeline saved successfully')
         return jsonify({'status': 'success'})
     except Exception as e:
         print('Error saving pipeline:', e)
-        toastr.error('Failed to save pipeline')
+        # toastr.error('Failed to save pipeline')
         return jsonify({'status': 'error', 'message': 'Failed to save pipeline'}), 500
         
 @app.route('/import-pipeline', methods=['POST'])
@@ -570,7 +570,7 @@ def import_pipeline():
         return jsonify({'status': 'success', 'pipeline': pipeline_data})
     except Exception as e:
         print('Error importing pipeline:', e)
-        toastr.error('Failed to import pipeline')
+        # toastr.error('Failed to import pipeline')
         return jsonify({'status': 'error', 'message': 'Failed to import pipeline'}), 500
 
 @app.route('/api/domains/trusted', methods=['POST'])

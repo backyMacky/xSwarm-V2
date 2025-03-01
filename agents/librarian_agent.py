@@ -2,6 +2,18 @@ from core import *
 import logging
 logger = logging.getLogger(__name__)
 
+from core import *
+import logging
+import traceback
+import random
+import string
+import time
+from datetime import datetime
+from typing import Dict, List, Any
+from openai import OpenAI
+
+logger = logging.getLogger(__name__)
+
 class LibrarianAgent(autogen.AssistantAgent):
     """
     Enhanced Librarian Agent that provides research and analysis capabilities through OpenAI.
@@ -9,12 +21,12 @@ class LibrarianAgent(autogen.AssistantAgent):
     """
     
     def __init__(
-        self, 
-        name: str, 
-        llm_config: Dict, 
-        system_message: str, 
-        openai_assistant: None, 
-        assistant_id: str, 
+        self,
+        name: str,
+        llm_config: Dict,
+        system_message: str,
+        openai_assistant: None,
+        assistant_id: str,
         vector_store_ids: List[str],
         config: Config
     ):
@@ -44,6 +56,7 @@ class LibrarianAgent(autogen.AssistantAgent):
         try:
             api_key = llm_config["config_list"][0]["api_key"]
             self.client = OpenAI(api_key=api_key)
+            self.logger.info("OpenAI client initialized successfully.")
         except (KeyError, IndexError) as e:
             self.logger.error(f"Failed to initialize OpenAI client: {str(e)}")
             raise ValueError("Invalid LLM configuration provided")
@@ -81,8 +94,8 @@ class LibrarianAgent(autogen.AssistantAgent):
 
             system_prompt = {
                 "role": "system",
-                "content": """You are an expert research librarian. Your task is to analyze the given project brief 
-                and generate 5 specific, focused questions that would help gather comprehensive information from a 
+                "content": """You are an expert research librarian. Your task is to analyze the given project brief
+                and generate 5 specific, focused questions that would help gather comprehensive information from a
                 research database. The questions should:
                 1. Cover different aspects of the business
                 2. Be specific enough for targeted database searches
@@ -198,7 +211,7 @@ class LibrarianAgent(autogen.AssistantAgent):
         RESEARCH QUESTIONS:
         {chr(10).join(f'- {q}' for q in questions)}
 
-        Please provide a comprehensive analysis incorporating findings from the research database. 
+        Please provide a comprehensive analysis incorporating findings from the research database.
         Focus on specific insights, data-driven observations, and practical implications."""
 
     def _process_questions_in_thread(self, thread: Any, questions: List[str], metrics: Dict) -> None:
@@ -290,6 +303,22 @@ class LibrarianAgent(autogen.AssistantAgent):
 
         return formatted_content
 
+    def _process_content_item(self, content_item: Any, citation_index: int, citations: List[str], metrics: Dict) -> List[str]:
+        """Process a single content item, extracting citations if available."""
+        formatted_item = []
+        formatted_item.append(content_item.text.strip())
+
+        if hasattr(content_item, 'annotations'):
+            for annotation in content_item.annotations:
+                if hasattr(annotation, 'file_citation'):
+                    metrics['citations_processed'] += 1
+                    citation_text = f"[{citation_index}] {annotation.file_citation.quote}\n"
+                    formatted_item.append(citation_text)
+                    citations.append(f"[{citation_index}] {annotation.file_citation.file_path}")
+                    citation_index += 1
+
+        return formatted_item
+
     def _initialize_metrics(self, request_id: str, start_time: float) -> Dict:
         """Initialize metrics tracking dictionary."""
         return {
@@ -315,3 +344,8 @@ class LibrarianAgent(autogen.AssistantAgent):
             'role': 'assistant',
             'content': f"An error occurred while processing your request: {str(error)}"
         }
+
+    def log_message(self, message: str) -> None:
+        """Log a message with both print and logger."""
+        print(message)
+        self.logger.info(message)
