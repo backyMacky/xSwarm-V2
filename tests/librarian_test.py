@@ -22,7 +22,7 @@ production_allowed_origins = os.getenv("PRODUCTION_ALLOWED_ORIGINS")
 testing_websocket = os.getenv("TESTING_WEBSOCKET")
 openai_api_key = os.getenv("OPENAI_API_KEY")
 assistant_id = os.getenv("ASSISTANT_ID")
-vector_store_ids = os.getenv("VECTOR_STORE_IDS")
+vector_store_ids = os.getenv("VECTOR_STORE_IDS")  # Use as string or parse to list if needed
 google_api_key = os.getenv("GOOGLE_API_KEY")
 google_search_engine_id = os.getenv("GOOGLE_SEARCH_ENGINE_ID")
 workos_client_id = os.getenv("WORKOS_CLIENT_ID")
@@ -30,7 +30,7 @@ workos_api_key = os.getenv("WORKOS_API_KEY")
 workos_cookie_password = os.getenv("WORKOS_COOKIE_PASSWORD")
 financial_api_key = os.getenv("FINANCIAL_API_KEY")
 
-# Print out the variables for debugging purposes
+# Debug: print out the loaded environment variables
 print("ADMIN_PASSWORD:", admin_password)
 print("SECRET_KEY:", secret_key)
 print("PRODUCTION_ENV:", production_env)
@@ -47,8 +47,7 @@ print("WORKOS_API_KEY:", workos_api_key)
 print("WORKOS_COOKIE_PASSWORD:", workos_cookie_password)
 print("FINANCIAL_API_KEY:", financial_api_key)
 
-
-# ----- Dummy and Stub Classes -----
+# ----- Minimal Core Stubs (if needed) -----
 
 # Stub for the autogen.AssistantAgent base class
 class AssistantAgent:
@@ -57,94 +56,21 @@ class AssistantAgent:
         self.llm_config = llm_config
         self.system_message = system_message
 
-# Create a dummy "core" module namespace if needed
-# In this example, we simply set AssistantAgent in the global namespace.
+# Create a minimal "autogen" namespace with AssistantAgent
 autogen = type("autogen", (), {"AssistantAgent": AssistantAgent})
 
-# Dummy configuration object
+# Dummy configuration object (could be replaced by your real configuration)
 class Config:
     LIBRARIAN_ENABLED = True
 
-# Dummy OpenAI client with minimal stubs for required methods
-class DummyChatCompletion:
-    class Choice:
-        class Message:
-            content = "1. What is the market share for X?\n2. How has the competition evolved?\n3. What are the key financial metrics?\n4. What customer trends are evident?\n5. What are potential growth opportunities?"
-        message = Message()
-    choices = [Choice()]
+# Import the actual OpenAI client from your project library
+from openai import OpenAI
 
-class DummyOpenAIChat:
-    def completions_create(self, model, messages, temperature, max_tokens):
-        # Return a dummy response that simulates generating questions
-        return DummyChatCompletion()
-
-    # Provide a method with the same signature as expected.
-    completions = property(lambda self: self)
-
-class DummyBetaAssistants:
-    def retrieve(self, assistant_id):
-        # Return a dummy assistant info dictionary
-        return {"assistant_id": assistant_id, "status": "verified"}
-
-    def update(self, assistant_id, tools, tool_resources):
-        # Dummy update that does nothing
-        return
-
-class DummyBetaThreads:
-    class DummyThread:
-        id = "dummy_thread_id"
-    def create(self, messages):
-        # Return a dummy thread object
-        return DummyBetaThreads.DummyThread()
-    
-    def messages_list(self, thread_id, order):
-        # Return a list with one dummy assistant message containing a list of content items.
-        class DummyContent:
-            def __init__(self):
-                self.text = "This is a dummy analysis response."
-                self.annotations = []  # No annotations for simplicity
-        class DummyMessage:
-            role = "assistant"
-            content = [DummyContent()]
-        return [DummyMessage()]
-
-    def messages(self):
-        return self
-
-    def create_message(self, *args, **kwargs):
-        return
-
-    def runs_create(self, thread_id, assistant_id):
-        # Return a dummy run object with a fake id and status
-        class DummyRun:
-            id = "dummy_run_id"
-            status = "completed"
-        return DummyRun()
-
-    def runs_retrieve(self, thread_id, run_id):
-        # Always return a run with status completed
-        class DummyRun:
-            id = run_id
-            status = "completed"
-        return DummyRun()
-
-class DummyBeta:
-    def __init__(self):
-        self.assistants = DummyBetaAssistants()
-        self.threads = DummyBetaThreads()
-
-class DummyOpenAI:
-    def __init__(self, api_key):
-        self.api_key = api_key
-        self.beta = DummyBeta()
-        self.chat = DummyOpenAIChat()
-
-# Dummy markdown_to_html converter
+# Dummy markdown_to_html converter (replace with your actual converter if available)
 def markdown_to_html(markdown_text: str) -> str:
-    # For testing, simply wrap the text in <p> tags.
     return f"<p>{markdown_text}</p>"
 
-# ----- LibrarianAgent Class (Same as provided) -----
+# ----- LibrarianAgent Class (as provided) -----
 
 class LibrarianAgent(autogen.AssistantAgent):
     """
@@ -164,6 +90,15 @@ class LibrarianAgent(autogen.AssistantAgent):
     ):
         """
         Initialize the LibrarianAgent with enhanced configuration management.
+        
+        Args:
+            name: Identifier for the agent
+            llm_config: Language model configuration dictionary
+            system_message: Base system message for the agent
+            openai_assistant: OpenAI assistant instance
+            assistant_id: OpenAI assistant identifier
+            vector_store_ids: List of vector store identifiers
+            config: Application configuration object
         """
         super().__init__(name=name, llm_config=llm_config, system_message=system_message)
         
@@ -178,7 +113,7 @@ class LibrarianAgent(autogen.AssistantAgent):
         # Initialize OpenAI client
         try:
             api_key = llm_config["config_list"][0]["api_key"]
-            self.client = DummyOpenAI(api_key=api_key)
+            self.client = OpenAI(api_key=api_key)
             self.logger.info("OpenAI client initialized successfully.")
         except (KeyError, IndexError) as e:
             self.logger.error(f"Failed to initialize OpenAI client: {str(e)}")
@@ -191,6 +126,7 @@ class LibrarianAgent(autogen.AssistantAgent):
             )
             self.logger.info(f"Assistant verified: {assistant_info}")
         except Exception as e:
+            # Don't reference 'assistant_info' here since it may not be assigned
             self.logger.error(f"Assistant verification failed: {str(e)}")
             raise ValueError("Invalid or unregistered ASSISTANT_ID provided in configuration")
 
@@ -210,6 +146,12 @@ class LibrarianAgent(autogen.AssistantAgent):
     def break_down_brief_to_questions(self, project_brief: str) -> List[str]:
         """
         Break down project brief into targeted research questions with comprehensive logging.
+        
+        Args:
+            project_brief: The project brief to analyze
+        
+        Returns:
+            List of generated research questions
         """
         request_id = datetime.now().strftime('%Y%m%d_%H%M%S')
         self.logger.info(f"\n=== Starting Question Generation [{request_id}] ===")
@@ -239,7 +181,7 @@ class LibrarianAgent(autogen.AssistantAgent):
             }
 
             start_time = datetime.now()
-            response = self.client.chat.completions_create(
+            response = self.client.chat.completions.create(
                 model=self.llm_config["config_list"][0]["model"],
                 messages=[system_prompt, user_prompt],
                 temperature=self.llm_config.get("temperature", 0.6),
@@ -252,7 +194,7 @@ class LibrarianAgent(autogen.AssistantAgent):
             questions = [
                 q.strip() for q in response.choices[0].message.content.split('\n')
                 if q.strip() and '?' in q
-            ][:5]
+            ][:2] ## Update of items for questions - UPDATE
 
             self._validate_and_log_questions(questions, request_id)
             return questions
@@ -291,6 +233,12 @@ class LibrarianAgent(autogen.AssistantAgent):
     def process_message(self, message: Dict) -> Dict:
         """
         Process incoming messages with enhanced context and optional citations.
+        
+        Args:
+            message: Input message dictionary containing content to process
+            
+        Returns:
+            Processed response dictionary
         """
         request_id = ''.join(random.choices(string.ascii_letters + string.digits, k=8))
         start_time = time.time()
@@ -348,10 +296,16 @@ class LibrarianAgent(autogen.AssistantAgent):
         """Process a single question with comprehensive error handling and logging."""
         question_start = time.time()
         
-        # Simulate message creation in thread (dummy)
-        message = None
-        # Simulate a run in the thread (dummy)
-        run = self.client.beta.threads.runs_create(thread_id=thread.id, assistant_id=self.assistant_id)
+        message = self.client.beta.threads.messages.create(
+            thread_id=thread.id,
+            role="user",
+            content=f"Research Focus {index}: {question}"
+        )
+
+        run = self.client.beta.threads.runs.create(
+            thread_id=thread.id,
+            assistant_id=self.assistant_id
+        )
 
         self._monitor_run_completion(run, thread.id, index, question_start)
         metrics['questions_processed'] += 1
@@ -361,7 +315,7 @@ class LibrarianAgent(autogen.AssistantAgent):
         polling_count = 0
         while run.status in ["queued", "in_progress"]:
             polling_count += 1
-            run = self.client.beta.threads.runs_retrieve(
+            run = self.client.beta.threads.runs.retrieve(
                 thread_id=thread_id,
                 run_id=run.id
             )
@@ -374,10 +328,10 @@ class LibrarianAgent(autogen.AssistantAgent):
 
     def _format_final_response(self, thread: Any, questions: List[str], metrics: Dict) -> Dict:
         """Format the final response with optional citations."""
-        messages = self.client.beta.threads.messages_list(
+        messages = list(self.client.beta.threads.messages.list(
             thread_id=thread.id,
             order="asc"
-        )
+        ))
         
         if not messages:
             return {'role': 'assistant', 'content': "No information retrieved."}
@@ -394,7 +348,7 @@ class LibrarianAgent(autogen.AssistantAgent):
     def _format_research_questions(self, questions: List[str]) -> List[str]:
         """Format research questions section."""
         formatted = ["## Research Focus Areas\n"]
-        formatted.extend(f"{question}\n" for question in questions)
+        formatted.extend(f"{question}\n" for i, question in enumerate(questions, 1))
         formatted.append("\n## Analysis and Findings\n")
         return formatted
 
@@ -420,11 +374,34 @@ class LibrarianAgent(autogen.AssistantAgent):
 
     def _process_content_item(self, content_item: Any, citation_index: int, citations: List[str], metrics: Dict) -> List[str]:
         formatted_item = []
-    
-        # Extract the raw markdown content from the object
-        raw_markdown = getattr(content_item, 'text', '').strip()
-    
-        # Optionally integrate annotations into the markdown if needed
+
+        # Log all available attributes for troubleshooting
+        try:
+            attributes = vars(content_item)
+        except Exception as e:
+            attributes = str(content_item)
+        # print("Content item attributes for troubleshooting:", attributes)
+
+        # Attempt to extract text content
+        text_attr = getattr(content_item, 'text', None)
+        if text_attr is None:
+            # Fall back to the 'value' attribute if 'text' is missing.
+            text_attr = getattr(content_item, 'value', '')
+        elif not isinstance(text_attr, str):
+            # If 'text' isn't a string, check if it has a 'value' attribute.
+            if hasattr(text_attr, 'value'):
+                text_attr = text_attr.value
+            else:
+                text_attr = str(text_attr)
+        raw_markdown = str(text_attr).strip()
+        print("Extracted raw markdown:", raw_markdown)
+
+        # Fallback: if raw_markdown is empty, try converting the entire content_item to a string.
+        if not raw_markdown:
+            raw_markdown = str(content_item).strip()
+            print("Fallback raw markdown:", raw_markdown)
+
+        # Append annotation markers if annotations exist.
         if hasattr(content_item, 'annotations'):
             for annotation in content_item.annotations:
                 if hasattr(annotation, 'file_citation'):
@@ -432,11 +409,13 @@ class LibrarianAgent(autogen.AssistantAgent):
                     raw_markdown += f" [{citation_index}]"
                     citations.append(f"[{citation_index}] {annotation.file_citation.file_path}")
                     citation_index += 1
-    
+
+        # Convert the final markdown content to HTML.
         html_output = markdown_to_html(raw_markdown)
         formatted_item.append(html_output)
     
         return formatted_item
+
 
     def _initialize_metrics(self, request_id: str, start_time: float) -> Dict:
         """Initialize metrics tracking dictionary."""
@@ -483,36 +462,37 @@ class DummyText:
 def main():
     logging.basicConfig(level=logging.INFO)
     
-    # Minimal LLM configuration for testing
+    # Minimal LLM configuration for testing using values from .env
     llm_config = {
         "config_list": [
             {
-                "api_key": "dummy_api_key",
-                "model": "gpt-dummy"
+                "api_key": openai_api_key,
+                "model": "gpt-3.5-turbo"  # Replace with your model if different
             }
         ],
         "temperature": 0.6
     }
     
-    # Instantiate the LibrarianAgent with dummy parameters
+    # Instantiate the LibrarianAgent using environment variables
     agent = LibrarianAgent(
         name="TestLibrarian",
         llm_config=llm_config,
         system_message="Test system message",
         openai_assistant=None,
-        assistant_id="dummy_assistant_id",
-        vector_store_ids=[],
+        assistant_id=assistant_id,
+        vector_store_ids=[vector_store_ids],  # Convert to list if needed
         config=Config()
     )
     
     # Prepare a message that will trigger the error.
     # Instead of a proper string, we pass a DummyText object.
-    faulty_message = {"content": DummyText("This is a test project brief.")}
+    # faulty_message = {"content": DummyText("What is good for the business?")}
     
-    # Process the message and print the result.
-    result = agent.process_message(faulty_message)
+    valid_message = {"content": "What is good for business?"}
+    result = agent.process_message(valid_message)
     print("\n--- Process Message Output ---")
     print(result)
+
 
 if __name__ == "__main__":
     main()

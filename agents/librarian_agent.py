@@ -326,22 +326,43 @@ class LibrarianAgent(autogen.AssistantAgent):
 
     def _process_content_item(self, content_item: Any, citation_index: int, citations: List[str], metrics: Dict) -> List[str]:
         formatted_item = []
-    
-        # Extract the raw markdown content from the object
-        raw_markdown = getattr(content_item, 'text', '').strip()
-    
-        # Optionally integrate annotations into the markdown if needed
-        # For example, you might append citation markers directly into the markdown text.
+
+        # Log all available attributes for troubleshooting
+        try:
+            attributes = vars(content_item)
+        except Exception as e:
+            attributes = str(content_item)
+        # print("Content item attributes for troubleshooting:", attributes)
+
+        # Attempt to extract text content
+        text_attr = getattr(content_item, 'text', None)
+        if text_attr is None:
+            # Fall back to the 'value' attribute if 'text' is missing.
+            text_attr = getattr(content_item, 'value', '')
+        elif not isinstance(text_attr, str):
+            # If 'text' isn't a string, check if it has a 'value' attribute.
+            if hasattr(text_attr, 'value'):
+                text_attr = text_attr.value
+            else:
+                text_attr = str(text_attr)
+        raw_markdown = str(text_attr).strip()
+        # print("Extracted raw markdown:", raw_markdown)
+
+        # Fallback: if raw_markdown is empty, try converting the entire content_item to a string.
+        if not raw_markdown:
+            raw_markdown = str(content_item).strip()
+            # print("Fallback raw markdown:", raw_markdown)
+
+        # Append annotation markers if annotations exist.
         if hasattr(content_item, 'annotations'):
             for annotation in content_item.annotations:
                 if hasattr(annotation, 'file_citation'):
                     metrics['citations_processed'] += 1
-                    # Append a citation marker to the markdown text
                     raw_markdown += f" [{citation_index}]"
                     citations.append(f"[{citation_index}] {annotation.file_citation.file_path}")
                     citation_index += 1
-    
-        # Convert the combined markdown to HTML using your converter
+
+        # Convert the final markdown content to HTML.
         html_output = markdown_to_html(raw_markdown)
         formatted_item.append(html_output)
     
