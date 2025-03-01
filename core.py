@@ -1,6 +1,6 @@
 # Apply Eventlet monkey patching as the very first import
-import eventlet
-eventlet.monkey_patch()
+# import eventlet
+# eventlet.monkey_patch()
 
 # Core Flask and Flask extensions
 from flask import Flask, request, render_template_string, flash, jsonify, send_file, session, redirect, url_for, render_template, make_response, send_from_directory
