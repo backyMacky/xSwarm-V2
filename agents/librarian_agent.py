@@ -166,7 +166,7 @@ class LibrarianAgent(autogen.AssistantAgent):
 
         for i, question in enumerate(questions, 1):
             self.logger.info(f"Q{i}: {question}")
-            self.log_message(f"Generated Question {i}: {question}")
+            self.log_message(f"Generated Question: {question}")
 
         self.logger.info(f"\n=== Question Generation Complete [{request_id}] ===")
 
@@ -300,7 +300,7 @@ class LibrarianAgent(autogen.AssistantAgent):
     def _format_research_questions(self, questions: List[str]) -> List[str]:
         """Format research questions section."""
         formatted = ["## Research Focus Areas\n"]
-        formatted.extend(f"{i}. {question}\n" for i, question in enumerate(questions, 1))
+        formatted.extend(f"{question}\n" for i, question in enumerate(questions, 1))
         formatted.append("\n## Analysis and Findings\n")
         return formatted
 
@@ -325,20 +325,26 @@ class LibrarianAgent(autogen.AssistantAgent):
         return formatted_content
 
     def _process_content_item(self, content_item: Any, citation_index: int, citations: List[str], metrics: Dict) -> List[str]:
-        """Process a single content item, extracting citations if available."""
         formatted_item = []
-        # Convert to string before stripping to ensure it works for non-string types.
-        formatted_item.append(str(content_item.text).strip())
-
+    
+        # Extract the raw markdown content from the object
+        raw_markdown = getattr(content_item, 'text', '').strip()
+    
+        # Optionally integrate annotations into the markdown if needed
+        # For example, you might append citation markers directly into the markdown text.
         if hasattr(content_item, 'annotations'):
             for annotation in content_item.annotations:
                 if hasattr(annotation, 'file_citation'):
                     metrics['citations_processed'] += 1
-                    citation_text = f"[{citation_index}] {annotation.file_citation.quote}\n"
-                    formatted_item.append(citation_text)
+                    # Append a citation marker to the markdown text
+                    raw_markdown += f" [{citation_index}]"
                     citations.append(f"[{citation_index}] {annotation.file_citation.file_path}")
                     citation_index += 1
-
+    
+        # Convert the combined markdown to HTML using your converter
+        html_output = markdown_to_html(raw_markdown)
+        formatted_item.append(html_output)
+    
         return formatted_item
 
     def _initialize_metrics(self, request_id: str, start_time: float) -> Dict:
