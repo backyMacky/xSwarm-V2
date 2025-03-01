@@ -276,7 +276,15 @@ class AgentFactory:
             if name == 'librarian':
                 if not all(hasattr(config, attr) for attr in ['llm_config', 'openai_assistant', 'ASSISTANT_ID', 'VECTOR_STORE_IDS']):
                     raise ValueError("Missing required configuration for Librarian agent")
-                    
+                try:
+                    assistant_info = config.openai_assistant.client.beta.assistants.retrieve(
+                        assistant_id=config.ASSISTANT_ID
+                    )
+                    logger.info(f"Assistant verified: {assistant_info}")
+                except Exception as e:
+                    logger.error(f"Assistant verification failed: {str(e)}")
+                    raise ValueError("Invalid or unregistered ASSISTANT_ID provided in configuration")
+    
                 agent = LibrarianAgent(
                     name=name,
                     llm_config=config.llm_config,
