@@ -1,16 +1,22 @@
-# Apply Eventlet monkey patching as the very first import
+# Apply Eventlet monkey patching as the very first import (if needed)
 # import eventlet
 # eventlet.monkey_patch()
 
-# Core Flask and Flask extensions
-from flask import Flask, request, render_template_string, flash, jsonify, send_file, session, redirect, url_for, render_template, make_response, send_from_directory
-from flask import send_from_directory
+# -----------------------------
+# Core Flask and Extensions
+# -----------------------------
+from flask import (
+    Flask, request, render_template_string, flash, jsonify, send_file, session,
+    redirect, url_for, render_template, make_response, send_from_directory
+)
 from flask_socketio import SocketIO, emit
 from flask_talisman import Talisman
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
-# Standard libraries
+# -----------------------------
+# Standard Libraries
+# -----------------------------
 import os
 import random
 import string
@@ -26,17 +32,21 @@ from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Any, Tuple, Union
 from markupsafe import Markup
-from datetime import datetime, timedelta
-from dataclasses import dataclass, field
 
-# Web scraping and networking
+# -----------------------------
+# Web Scraping and Networking
+# -----------------------------
 import requests
 from bs4 import BeautifulSoup
 
+# -----------------------------
 # OpenAI SDK
+# -----------------------------
 from openai import OpenAI
 
-# Text processing and sanitization
+# -----------------------------
+# Text Processing and Sanitization
+# -----------------------------
 import nltk
 from nltk.tokenize import word_tokenize
 from nltk.corpus import stopwords
@@ -46,30 +56,37 @@ import bleach
 from bleach.css_sanitizer import CSSSanitizer
 import tinycss2
 
-# Markdown rendering
+# -----------------------------
+# Markdown Rendering
+# -----------------------------
 import markdown
 
-# Debugging and traceback handling
+# -----------------------------
+# Debugging and Traceback Handling
+# -----------------------------
 import traceback
 
-# Domain monitoring and templating
+# -----------------------------
+# Domain Monitoring and Templating
+# -----------------------------
 from typing_extensions import override
 from templates.tools.domain_monitoring import DOMAIN_MONITORING_TEMPLATE
 
-# Commented out for potential conflicts; verify need
-# import workos
-# import agent_functions  # agent functions
-
-# Optional autogen import
+# -----------------------------
+# Optional Autogen Import
+# -----------------------------
 import autogen
 
-# Ensure required directories exist
+# -----------------------------
+# Ensure Required Directories Exist
+# -----------------------------
 LOGS_DIR = 'logs'
 if not os.path.exists(LOGS_DIR):
     os.makedirs(LOGS_DIR)
 
-
-# Function to generate log filename
+# -----------------------------
+# Utility Functions
+# -----------------------------
 def generate_log_filename():
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     random_str = ''.join(random.choices(string.ascii_letters + string.digits, k=6))
@@ -77,27 +94,32 @@ def generate_log_filename():
     return os.path.join(LOGS_DIR, filename)
 
 def generate_random_string(length=16):
-    # Define the character pool: uppercase, lowercase letters and digits
     characters = string.ascii_letters + string.digits
-    # Use random.choices to select 'length' characters from the pool
-    random_string = ''.join(random.choices(characters, k=length))
-    return random_string
+    return ''.join(random.choices(characters, k=length))
 
-# -----------------------------------
+# -----------------------------
 # Configuration Settings
-# -----------------------------------
+# -----------------------------
+from dotenv import load_dotenv
+
+# Load environment variables from the .env file
+load_dotenv()
 
 @dataclass
 class Config:
     """Configuration settings"""
-    OPENAI_API_KEY: str = os.getenv('OPENAI_API_KEY', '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')
+    OPENAI_API_KEY: str = os.getenv(
+        'OPENAI_API_KEY',
+        'your-openAI-key'
+    )
     MODEL: str = "gpt-4o-mini"
     TEMPERATURE: float = 0.8
     MAX_ROUND: int = 7
     MAX_PRO_RUNS: int = 3
 
-    ADMIN_PASSWORD = "Volibear2222"  # Change this to your desired password
-    LOGIN_TIMEOUT = 3600  # Session timeout in seconds (1 hour)
+    # Sensitive credentials (now loaded from the .env file)
+    ADMIN_PASSWORD: str = os.getenv('ADMIN_PASSWORD', "Your password here")
+    LOGIN_TIMEOUT: int = 3600  # Session timeout in seconds (1 hour)
     
     MODE: str = "project"
     WEB_SEARCH_ENABLED: bool = True
@@ -106,16 +128,31 @@ class Config:
     LIBRARIAN_ENABLED: bool = True
     FORCE_DEFAULTS: bool = False
 
-    SECRET_KEY: str = field(default_factory=lambda: os.getenv('SECRET_KEY', 'your-nla5xu5WdvWSqEjd8wsPnTlJtB5iXZTY1cuhcRQo798AGov9XycghxB8t5hB82SNlxGSqSDUTET3BlbkFJLIxGq8wpC2K-key'))
-    ASSISTANT_ID: str = field(default_factory=lambda: os.getenv('ASSISTANT_ID', 'asst_a2rbz1zXNB691acwLF9vsCng'))
-    VECTOR_STORE_IDS: List[str] = field(default_factory=lambda: os.getenv('VECTOR_STORE_IDS', 'vs_ECcEhMjKPr3sMw7EOD3MfnaZ').split(','))  # Comma-separated IDs
-    GOOGLE_API_KEY: str = os.getenv('GOOGLE_API_KEY', 'AIzaSyBkNjKsyVnhsOjwkMM4KT0juEwK9ZeH1ao')
-    GOOGLE_SEARCH_ENGINE_ID: str = os.getenv('GOOGLE_SEARCH_ENGINE_ID', '134c38d750ae84760')
-
     KEYWORD_EXTRACTION_METHOD: str = "combined"
     ENABLE_CHAT_EXTRACTION: bool = True
 
-    # WebScraper specific settings
+    SECRET_KEY: str = field(default_factory=lambda: os.getenv(
+        'SECRET_KEY',
+        'your-secret-key'
+    ))
+    ASSISTANT_ID: str = field(default_factory=lambda: os.getenv(
+        'ASSISTANT_ID',
+        'your-secret-key'
+    ))
+    VECTOR_STORE_IDS: List[str] = field(default_factory=lambda: os.getenv(
+        'VECTOR_STORE_IDS',
+        'your-secret-key'
+    ).split(','))
+    GOOGLE_API_KEY: str = os.getenv(
+        'GOOGLE_API_KEY',
+        'your-secret-key'
+    )
+    GOOGLE_SEARCH_ENGINE_ID: str = os.getenv(
+        'GOOGLE_SEARCH_ENGINE_ID',
+        'your-secret-key'
+    )
+
+    # WebScraper specific settings (non-sensitive)
     SCRAPER_TRUSTED_DOMAINS: set = field(default_factory=lambda: {
         'wikipedia.org', 'forbes.com', 'mckinsey.com', 'wsj.com',
         'ft.com', 'reuters.com', 'bloomberg.com', 'hbr.org',
@@ -144,6 +181,7 @@ class Config:
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15',
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:89.0) Gecko/20100101 Firefox/89.0'
     ])
+
     SCRAPER_MIN_CONTENT_LENGTH: int = 500
     SCRAPER_MAX_SPECIAL_CHAR_RATIO: float = 0.3
     SCRAPER_MIN_AVG_WORD_LENGTH: float = 2.0
@@ -151,16 +189,15 @@ class Config:
     SCRAPER_EXCERPT_LENGTH: int = 2500
     SCRAPER_RATE_LIMIT_DELAY: int = 2
 
-    WORKOS_CLIENT_ID="client_01JCK9X6Q9P4TRMB7RR5V41NGS"
-    WORKOS_API_KEY="sk_test_a2V5XzAxSkNLOVg2MFZKUllFQUVERkc1MkQ1R0gxLHRzNjlLdjNJaXd3ZTlrWTZHa3Q0cHpYNG0"
-    WORKOS_REDIRECT_URI="http://localhost:3000/callback"
-    WORKOS_COOKIE_PASSWORD="Kokotko123+"
+    WORKOS_CLIENT_ID: str = os.getenv('WORKOS_CLIENT_ID', "client_01JCK9X6Q9P4TRMB7RR5V41NGS")
+    WORKOS_API_KEY: str = os.getenv('WORKOS_API_KEY', "sk_test_a2V5XzAxSkNLOVg2MFZKUllFQUVERkc1MkQ1R0gxLHRzNjlLdjNJaXd3ZTlrWTZHa3Q0cHpYNG0")
+    WORKOS_REDIRECT_URI: str = "http://localhost:3000/callback"
+    WORKOS_COOKIE_PASSWORD: str = os.getenv('WORKOS_COOKIE_PASSWORD', "Kokotko123+")
 
     FINANCIAL_API_KEY: str = os.getenv('FINANCIAL_API_KEY', 'OSHC4FF9403H6FH6')
-    
-    
-    # Define default CSP settings
-    SECURITY_HEADERS_ENABLED = False
+
+    # Define default CSP settings (non-sensitive)
+    SECURITY_HEADERS_ENABLED: bool = False
     CONTENT_SECURITY_POLICY: Dict = field(default_factory=lambda: {
         'default-src': "'self'",
         'script-src': ["'self'", "'unsafe-inline'", 'cdnjs.cloudflare.com'],
@@ -170,7 +207,7 @@ class Config:
         'connect-src': "'self'"
     })
     
-    # Define default feature policy
+    # Define default feature policy (non-sensitive)
     FEATURE_POLICY: Dict = field(default_factory=lambda: {
         'geolocation': "'none'",
         'camera': "'none'",
@@ -248,7 +285,6 @@ class Config:
     def update_settings(self, settings: Dict):
         """Update configuration settings"""
         if not self.FORCE_DEFAULTS:
-            # self.MODEL = settings.get('model', self.MODEL)
             self.TEMPERATURE = settings.get('temperature', self.TEMPERATURE)
             self.MAX_ROUND = settings.get('max_round', self.MAX_ROUND)
             self.WEB_SEARCH_ENABLED = settings.get('web_search_enabled', self.WEB_SEARCH_ENABLED)
@@ -275,3 +311,8 @@ class Config:
             }],
             "temperature": self.TEMPERATURE
         }
+
+# Example usage:
+if __name__ == "__main__":
+    config = Config()
+    print("LLM Config:", config.llm_config)
