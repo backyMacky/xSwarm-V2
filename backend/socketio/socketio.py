@@ -1,33 +1,49 @@
-from core import *
+from core import *  # Ideally, replace with explicit imports for clarity.
 from backend.app import *
 from agents.agent_factory import AgentFactory
 from services.business_analyzer import BusinessAnalyzer
+import logging
+import os
+import random
+import string
+import time
+import json
+import traceback
+from datetime import datetime
+from flask import request, make_response, Response
+from markupsafe import Markup
+from typing import List, Dict, Any
 
 logger = logging.getLogger(__name__)
 
-def get_selected_agents(selected_agents_raw):
-    """Update function to use new validation"""
-    selected_agents = []
+# Standardized error message template for consistent HTML error responses.
+ERROR_MESSAGE_TEMPLATE = (
+    '<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">'
+    'System Error: {error}</div>'
+)
+
+def get_selected_agents(selected_agents_raw: List[str]) -> List[Dict[str, str]]:
+    """
+    Validate and parse the selected agents list.
+    Each agent string is expected in the format "name|version".
+    """
+    selected_agents: List[Dict[str, str]] = []
     for agent_str in selected_agents_raw:
         parts = agent_str.split('|')
         if len(parts) != 2:
             logger.warning(f"Invalid agent format: {agent_str}")
             continue
-            
         agent = AgentFactory.get_agent(parts[0], parts[1])
         if agent:
-            selected_agents.append({
-                'name': parts[0],
-                'version': parts[1]
-            })
-            
+            selected_agents.append({'name': parts[0], 'version': parts[1]})
     return selected_agents
 
-def validate_form_data(project_brief, selected_agents, temperature, max_round):
+def validate_form_data(project_brief: str, selected_agents: List[Any],
+                       temperature: float, max_round: int) -> List[str]:
     """
-    Validates the form data and returns a list of error messages if any validation fails.
+    Validate the form data and return a list of error messages.
     """
-    errors = []
+    errors: List[str] = []
     if not project_brief:
         errors.append("Project brief cannot be empty.")
     if not selected_agents:
@@ -38,98 +54,108 @@ def validate_form_data(project_brief, selected_agents, temperature, max_round):
         errors.append("Max rounds must be a positive integer.")
     return errors
 
-running_analyses = {}
-clients = {}
+def build_execution_metadata(client_ip: str) -> Dict[str, Any]:
+    """
+    Build and return execution metadata for the current analysis.
+    """
+    return {
+        'start_time': datetime.now(),
+        'client_ip': client_ip,
+        'request_id': os.urandom(8).hex()
+    }
+
+def emit_response(status: str, room: str, **kwargs: Any) -> None:
+    """
+    Standardize emitting a form response via SocketIO.
+    """
+    payload = {'status': status}
+    payload.update(kwargs)
+    emit('form_response', payload, room=room)
+
+# Global dictionaries to track running analyses and client information.
+running_analyses: Dict[str, bool] = {}
+clients: Dict[str, Any] = {}
 
 @socketio.on_error_default
-def default_error_handler(e):
-    logger = logging.getLogger(__name__)
-    logger.error(f"SocketIO default error: {str(e)}")
-    logger.error(f"Traceback: {traceback.format_exc()}")
-    
+def default_error_handler(e: Exception) -> None:
+    """
+    Default error handler for SocketIO errors.
+    Logs the full stack trace and emits a standardized error message.
+    """
+    logger.exception("SocketIO default error:")
     emit('form_response', {
         'status': 'error',
-        'result': f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">System Error: {str(e)}</div>',
+        'result': ERROR_MESSAGE_TEMPLATE.format(error=str(e)),
         'request_id': 'error_handler'
     }, room=request.sid)
 
 @socketio.on('submit_form')
-def handle_form_submission(data):
-    # Initialize logger at the beginning of the function
-    logger = logging.getLogger(__name__)
-    
-    ip = request.remote_addr
-    TESTING_WEBSOCKET = os.getenv('TESTING_WEBSOCKET', 'False').lower() == 'true'
-    
-    if ip in running_analyses and running_analyses[ip]:
+def handle_form_submission(data: Dict[str, Any]) -> None:
+    """
+    Handle form submission via SocketIO.
+    Validates input, sets up analysis, and emits progress/results.
+    """
+    ip: str = request.remote_addr
+    TESTING_WEBSOCKET: bool = os.getenv('TESTING_WEBSOCKET', 'False').lower() == 'true'
+
+    # Prevent multiple concurrent analyses from the same IP.
+    if running_analyses.get(ip, False):
         emit('form_response', {'status': 'error', 'message': 'Analysis already in progress'}, room=request.sid)
         return
 
     logger.info(f"\n{'='*50}\nWebSocket submission received from {request.sid}")
 
-    # Set default value for analysis_state to avoid potential reference errors
-    analysis_state = {
-        'execution_metadata': {
-            'start_time': datetime.now(),
-            'client_ip': ip,
-            'request_id': os.urandom(8).hex()
-        }
-    }
-    
+    execution_metadata: Dict[str, Any] = build_execution_metadata(ip)
     running_analyses[ip] = True
-    
+
     try:
-        # Parse form data with validation
-        analysis_state = {
-            'is_test_mode': False,
-            'form_data': {
-                'project_brief': data.get('project_brief', '').strip(),
-                'model': config.MODEL,
-                'temperature': float(data.get('temperature', Config.TEMPERATURE)),
-                'max_round': int(data.get('max_round', Config.MAX_ROUND)),
-                'selected_agents': [agent for agent in data.get('agents', '').split(',') if agent],
-                'mode': data.get('analysisMode', 'project'),
-                'focus_areas': data.get('focus_areas', '').strip(),
-                'settings': {
-                    'web_search_enabled': bool(data.get('web_search_enabled')),
-                    'financial_api_enabled': bool(data.get('financial_api_enabled')),
-                    'include_citations': bool(data.get('include_citations')),
-                    'librarian_enabled': bool(data.get('librarian_enabled'))
-                }
-            },
-            'execution_metadata': {
-                'start_time': datetime.now(),
-                'client_ip': ip,
-                'request_id': os.urandom(8).hex()
+        # --- Parse and standardize form data ---
+        form_data: Dict[str, Any] = {
+            'project_brief': data.get('project_brief', '').strip(),
+            'model': config.MODEL,
+            'temperature': float(data.get('temperature', Config.TEMPERATURE)),
+            'max_round': int(data.get('max_round', Config.MAX_ROUND)),
+            'selected_agents': [agent for agent in data.get('agents', '').split(',') if agent],
+            'mode': data.get('analysisMode', 'project'),
+            'focus_areas': data.get('focus_areas', '').strip(),
+            'settings': {
+                'web_search_enabled': bool(data.get('web_search_enabled')),
+                'financial_api_enabled': bool(data.get('financial_api_enabled')),
+                'include_citations': bool(data.get('include_citations')),
+                'librarian_enabled': bool(data.get('librarian_enabled'))
             }
         }
-        
-        emit('form_response', {'status': 'received'}, room=request.sid)
+        analysis_state: Dict[str, Any] = {
+            'is_test_mode': False,
+            'form_data': form_data,
+            'execution_metadata': execution_metadata
+        }
+
+        # --- Acknowledge receipt of the form data ---
+        emit_response('received', room=request.sid)
         socketio.send({'status': 'ok'})  # Direct acknowledgment
 
-        # Process and validate
-        selected_agents = get_selected_agents(analysis_state['form_data']['selected_agents'])
-        client_settings = config.get_client_settings(request.remote_addr)
-        
-        if errors := validate_form_data(
-            analysis_state['form_data']['project_brief'],
+        # --- Validate agents and form data ---
+        selected_agents = get_selected_agents(form_data['selected_agents'])
+        client_settings = config.get_client_settings(ip)  # Client-specific settings, if applicable
+
+        errors = validate_form_data(
+            form_data['project_brief'],
             selected_agents,
-            analysis_state['form_data']['temperature'],
-            min(analysis_state['form_data']['max_round'], 10)
-        ):
-            emit('form_response', {
-                'status': 'error',
-                'result': '<br>'.join(errors),
-                'request_id': analysis_state['execution_metadata']['request_id']
-            }, room=request.sid)
+            form_data['temperature'],
+            min(form_data['max_round'], 10)
+        )
+        if errors:
+            emit_response('error', room=request.sid,
+                          result='<br>'.join(errors),
+                          request_id=execution_metadata['request_id'])
             return
 
-        # Initialize and configure analyzer
+        # --- Initialize and configure the analyzer ---
         analyzer = BusinessAnalyzer(config)
-
-        if not analysis_state['form_data']['settings']['web_search_enabled']:
+        if not form_data['settings']['web_search_enabled']:
             analyzer.web_scraper = None
-        if not analysis_state['form_data']['settings']['financial_api_enabled']:
+        if not form_data['settings']['financial_api_enabled']:
             analyzer.financial_data_retriever = None
 
         emit('analysis_progress', {
@@ -137,165 +163,149 @@ def handle_form_submission(data):
             'activity': {'title': 'Starting Analysis', 'description': 'Initializing environment...'}
         }, room=request.sid)
 
-        # Sanitize and validate input
-        if sanitization_result := analyzer.apply_sanitization(
-            analysis_state['form_data']['project_brief'],
-            analysis_state['form_data']['focus_areas'].split(',')
-        ):
-            if sanitization_result.get('status') == 'error':
-                emit('form_response', {
-                    'status': 'error',
-                    'result': sanitization_result['error_html']
-                }, room=request.sid)
-                return
-
-        # Setup agents
-        if not analyzer.setup_agents(selected_agents):
-            emit('form_response', {
-                'status': 'error',
-                'result': 'Failed to setup agents',
-                'request_id': analysis_state['execution_metadata']['request_id']
-            }, room=request.sid)
+        # --- Sanitize and validate input ---
+        focus_areas: List[str] = [area.strip() for area in form_data['focus_areas'].split(',') if area.strip()]
+        sanitization_result = analyzer.apply_sanitization(form_data['project_brief'], focus_areas)
+        if sanitization_result and sanitization_result.get('status') == 'error':
+            emit_response('error', room=request.sid, result=sanitization_result['error_html'])
             return
 
+        # --- Setup agents ---
+        if not analyzer.setup_agents(selected_agents):
+            emit_response('error', room=request.sid,
+                          result='Failed to setup agents',
+                          request_id=execution_metadata['request_id'])
+            return
+
+        # --- Testing mode simulation ---
         if TESTING_WEBSOCKET:
-           time.sleep(5)  # Simulate processing time
-           test_response = {
-               'status': 'success',
-               'result': f"""
-                   <div class="analysis-results glass-card p-6 lg:p-8 rounded-xl shadow-lg my-8 w-full">
-                       <div class="relative overflow-hidden rounded-t-xl mb-8 border-b border-gray-200/50 pb-6">
-                           <h2 class="text-3xl font-bold text-gray-800">Test Analysis Results</h2>
-                           <p class="text-gray-600">Generated in test mode</p>
-                       </div>
-                       
-                       <div class="mb-8">
-                           <h3 class="text-xl font-semibold mb-4">Received Data:</h3>
-                           <pre class="bg-gray-50 p-4 rounded-lg text-sm">{json.dumps(data, indent=2)}</pre>
-                       </div>
+            time.sleep(5)  # Simulate processing time
+            test_response = {
+                'status': 'success',
+                'result': f"""
+                    <div class="analysis-results glass-card p-6 lg:p-8 rounded-xl shadow-lg my-8 w-full">
+                        <div class="relative overflow-hidden rounded-t-xl mb-8 border-b border-gray-200/50 pb-6">
+                            <h2 class="text-3xl font-bold text-gray-800">Test Analysis Results</h2>
+                            <p class="text-gray-600">Generated in test mode</p>
+                        </div>
+                        <div class="mb-8">
+                            <h3 class="text-xl font-semibold mb-4">Received Data:</h3>
+                            <pre class="bg-gray-50 p-4 rounded-lg text-sm">{json.dumps(data, indent=2)}</pre>
+                        </div>
+                        <div class="mb-8">
+                            <h3 class="text-xl font-semibold mb-4">Project Brief:</h3>
+                            <pre class="bg-gray-50 p-4 rounded-lg text-sm">{form_data.get('project_brief')}</pre>
+                        </div>
+                        <section class="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-6 mb-8">
+                            <h3 class="text-xl font-semibold text-gray-800 mb-4">Test Settings</h3>
+                            <ul class="list-disc pl-5 space-y-2">
+                                <li>Mode: {form_data.get('analysisMode', 'project')}</li>
+                                <li>Temperature: {form_data.get('temperature', 0.7)}</li>
+                                <li>Max Rounds: {form_data.get('max_round', 10)}</li>
+                                <li>Selected Agents: {form_data.get('agents', '').split(',')}</li>
+                                <li>Focus Areas: {form_data.get('focus_areas', '').split(',')}</li>
+                                <li>Config: {config}</li>
+                                <li>SID: {request.sid}</li>
+                            </ul>
+                        </section>
+                    </div>
+                """,
+                'metadata': {
+                    'execution_time': 5.0,
+                    'request_id': 'test-123'
+                }
+            }
+            emit('form_response', test_response, room=request.sid)
+            return 
 
-                       <div class="mb-8">
-                           <h3 class="text-xl font-semibold mb-4">Received Data:</h3>
-                           <pre class="bg-gray-50 p-4 rounded-lg text-sm">{data.get('project_brief')}</pre>
-                       </div>
-
-                       <section class="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-6 mb-8">
-                           <h3 class="text-xl font-semibold text-gray-800 mb-4">Test Settings</h3>
-                           <ul class="list-disc pl-5 space-y-2">
-                               <li>Mode: {data.get('analysisMode', 'project')}</li>
-                               <li>Temperature: {data.get('temperature', 0.7)}</li>
-                               <li>Max Rounds: {data.get('max_round', 10)}</li>
-                               <li>Selected Agents: {data.get('agents', '').split(',')}</li>
-                               <li>Focus Areas: {data.get('focus_areas', '').split(',')}</li>
-                               <li>{config}</li>
-                               SID: {request.sid}
-                           </ul>
-                       </section>
-                   </div>
-               """,
-               'metadata': {
-                   'execution_time': 5.0,
-                   'request_id': 'test-123'
-               }
-           }
-           emit('form_response', test_response, room=request.sid)
-           return 
-
-        # Run analysis
+        # --- Run analysis ---
         result = analyzer.run_analysis(
-            project_brief=analysis_state['form_data']['project_brief'],
-            focus_areas=[area.strip() for area in analysis_state['form_data']['focus_areas'].split(',') if area.strip()],
-            mode=analysis_state['form_data']['mode'],
-            model=analysis_state['form_data']['model'],
-            temperature=analysis_state['form_data']['temperature'],
-            max_round=analysis_state['form_data']['max_round']
+            project_brief=form_data['project_brief'],
+            focus_areas=focus_areas,
+            mode=form_data['mode'],
+            model=form_data['model'],
+            temperature=form_data['temperature'],
+            max_round=form_data['max_round']
         )
 
-        # Handle result
+        # --- Handle analysis errors ---
         if isinstance(result, dict) and result.get('status') == 'error':
-            emit('form_response', {
-                'status': 'error',
-                'result': f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">Analysis Error: {result["error"]}</div>',
-                'metadata': result.get('metadata', {})
-            }, room=request.sid)
+            emit_response('error', room=request.sid,
+                          result=(
+                              f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">'
+                              f'Analysis Error: {result["error"]}</div>'
+                          ),
+                          metadata=result.get('metadata', {}))
             return
 
+        # --- Emit success response with analysis results ---
         emit('form_response', {
             'status': 'success',
             'result': Markup(result) if isinstance(result, str) else result,
             'metadata': {
-                'execution_time': (datetime.now() - analysis_state['execution_metadata']['start_time']).total_seconds(),
-                'request_id': analysis_state['execution_metadata']['request_id']
+                'execution_time': (datetime.now() - execution_metadata['start_time']).total_seconds(),
+                'request_id': execution_metadata['request_id']
             }
         }, room=request.sid)
 
     except Exception as e:
-        logger.error(f"WebSocket processing failed: {str(e)}")
-        emit('form_response', {
-            'status': 'error',
-            'result': f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">System Error: {str(e)}</div>',
-            'request_id': analysis_state['execution_metadata']['request_id']
-        }, room=request.sid)
+        logger.exception("WebSocket processing failed:")
+        emit_response('error', room=request.sid,
+                      result=ERROR_MESSAGE_TEMPLATE.format(error=str(e)),
+                      request_id=execution_metadata.get('request_id', 'unknown'))
     finally:
-        running_analyses[ip] = False
+        # Reset the analysis state for this IP to allow future analyses.
+        running_analyses.pop(ip, None)
 
 @socketio.on('connect')
-def handle_connect():
-    """Handle client connection with persistent user ID using cookies"""
-    logger = logging.getLogger(__name__)
+def handle_connect() -> Response:
+    """
+    Handle client connection with persistent user ID via cookies.
+    """
+    # Retrieve the persistent user ID from cookies; generate one if missing.
+    user_id: str = request.cookies.get('user_id') or ''.join(random.choices(string.ascii_letters + string.digits, k=32))
     
-    # Check if the 'user_id' cookie exists
-    user_id = request.cookies.get('user_id')
+    logger.info(
+        f"\n{'='*50}\nClient connected\nSID: {request.sid}\nHeaders: {request.headers}\nPersistent User ID: {user_id}"
+    )
     
-    # Generate a new unique ID if the cookie is missing
-    if not user_id:
-        logger.info(f"Headers: {user_id}")
-        user_id = ''.join(random.choices(string.ascii_letters + string.digits, k=32))
-    
-    # Log connection details
-    logger.info(f"\n{'='*50}\nClient connected")
-    logger.info(f"Client SID: {request.sid}")
-    logger.info(f"Headers: {request.headers}")
-    logger.info(f"Persistent User ID: {user_id}")
-    
-    # Emit a response back to the client
     emit('connect_response', {
         'status': 'connected',
         'sid': request.sid,
-        'user_id': user_id,  # Include the user ID in the response
+        'user_id': user_id,
         'timestamp': datetime.now().isoformat()
     }, room=request.sid)
     
-    # Add a cookie to the response
-    response = make_response()
+    response: Response = make_response()
     response.set_cookie('user_id', user_id, max_age=60*60*24*365, httponly=True, secure=True)
     return response
 
 @socketio.on('disconnect')
-def handle_disconnect():
-    """Handle client disconnection with debug info"""
-    logger = logging.getLogger(__name__)
-    logger.info(f"\n{'='*50}\nClient disconnected")
-    logger.info(f"Client ID: {request.sid}")
+def handle_disconnect() -> None:
+    """
+    Log client disconnection for debugging.
+    """
+    logger.info(f"\n{'='*50}\nClient disconnected\nSID: {request.sid}")
 
 @socketio.on('heartbeat')
-def handle_heartbeat():
-    """Handle heartbeat check"""
-    logger = logging.getLogger(__name__)
+def handle_heartbeat() -> Dict[str, str]:
+    """
+    Respond to heartbeat checks.
+    """
     logger.info(f"Heartbeat received from {request.sid}")
     return {'status': 'alive', 'timestamp': datetime.now().isoformat()}
 
-# Add error handler
 @socketio.on_error()
-def error_handler(e):
-    logger = logging.getLogger(__name__)
-    logger.error(f"SocketIO Error: {str(e)}")
-    logger.error(f"Traceback: {traceback.format_exc()}")
+def error_handler(e: Exception) -> None:
+    """
+    Handle SocketIO errors.
+    """
+    logger.exception("SocketIO Error:")
     emit('error', {'message': str(e)}, room=request.sid)
 
-# Add catch-all handler for debugging
 @socketio.on('*')
-def catch_all(event, data):
-    logger = logging.getLogger(__name__)
-    logger.info(f"Caught event: {event}")
-    logger.info(f"Data: {data}")
+def catch_all(event: str, data: Any) -> None:
+    """
+    Catch-all handler for debugging any unhandled events.
+    """
+    logger.info(f"Caught event: {event}\nData: {data}")
