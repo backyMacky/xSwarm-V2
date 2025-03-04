@@ -403,3 +403,5 @@ FodyWeavers.xsd
 scraper_logs/
 cache/
 logs/
+
+__pycache__/
