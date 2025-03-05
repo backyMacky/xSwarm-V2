@@ -736,20 +736,20 @@ def login_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+
 @app.route('/login', methods=['GET', 'POST'])
 @limiter.limit("5 per minute")
 def login():
     try:
         # Check if user is already logged in
         if session.get('logged_in'):
-            logger.info("User already logged in.")
             if request.is_json:
                 return jsonify({"success": True, "redirect_url": url_for('index')}), 200
             return redirect(url_for('index'))
 
         # Handle POST requests
         if request.method == 'POST':
-            # Support both JSON (AJAX) and form-encoded data
+            # Get password from request
             if request.is_json:
                 password = request.json.get('password', '').strip()
             else:
@@ -757,37 +757,48 @@ def login():
 
             # Validate password presence
             if not password:
-                logger.warning("No password provided.")
                 if request.is_json:
                     return jsonify({"success": False, "error": "Password is required"}), 400
                 return render_template('login.html', error="Password is required")
 
-            # Check password
-            if password == Config.ADMIN_PASSWORD:
+            # Get admin password from environment
+            import os
+            from dotenv import load_dotenv
+            
+            # Reload .env file to ensure fresh values
+            load_dotenv(override=True)
+            
+            # Get admin password and clean it
+            admin_password = os.environ.get('ADMIN_PASSWORD', '')
+            admin_password = admin_password.strip('"\'')
+            
+            # Compare passwords
+            if password == admin_password:
+                # Set session variables
                 session['logged_in'] = True
                 session['last_active'] = datetime.now().isoformat()
                 session.permanent = True
-                app.permanent_session_lifetime = timedelta(seconds=Config.LOGIN_TIMEOUT)
+                app.permanent_session_lifetime = timedelta(seconds=3600)  # 1 hour
 
-                logger.info("Login successful.")
                 if request.is_json:
                     return jsonify({"success": True, "redirect_url": url_for('index')}), 200
                 return redirect(url_for('index'))
-
+            
             # Invalid password
-            logger.warning("Invalid password attempt.")
             if request.is_json:
                 return jsonify({"success": False, "error": "Invalid password"}), 401
             return render_template('login.html', error="Invalid password")
 
-        # Handle GET request
+        # GET request - show login page
         return render_template('login.html')
 
     except Exception as e:
-        logger.error(f"Unexpected error: {str(e)}", exc_info=True)
+        # Log exception securely without exposing details to the user
+        logger.error(f"Error in login route: {str(e)}")
+        
         if request.is_json:
-            return jsonify({"success": False, "error": "An unexpected error occurred."}), 500
-        return render_template('error.html', error="An unexpected error occurred.")
+            return jsonify({"success": False, "error": "An unexpected error occurred"}), 500
+        return render_template('login.html', error="An unexpected error occurred")
 
 # Enhanced logout route
 @app.route('/logout')

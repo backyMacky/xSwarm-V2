@@ -813,44 +813,64 @@
 		});
 
 		// Handle form submission
-		document.getElementById('loginForm').addEventListener('submit', async function (e) {
-			e.preventDefault();
+document.getElementById('loginForm').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    console.log("Login form submitted");
 
-			const password = document.getElementById('password').value.trim();
-			const loginButton = document.getElementById('loginButton');
-			const errorContainer = document.getElementById('errorContainer');
+    const password = document.getElementById('password').value.trim();
+    console.log(`Password entered with length: ${password.length}`);
+    
+    const loginButton = document.getElementById('loginButton');
+    const buttonText = loginButton.querySelector('.button-text');
+    const loader = loginButton.querySelector('.loader');
+    const errorContainer = document.getElementById('errorContainer');
 
-			// Clear previous errors and disable the button
-			errorContainer.textContent = '';
-			loginButton.disabled = true;
+    // Clear previous errors and disable the button
+    errorContainer.textContent = '';
+    loginButton.disabled = true;
+    buttonText.style.opacity = '0';
+    loader.style.display = 'block';
+    
+    console.log("Preparing to send login request");
+    const requestData = { password };
+    console.log("Request payload:", requestData);
 
-			try {
-				const response = await fetch('/login', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ password })
-				});
+    try {
+        console.log("Sending fetch request to /login");
+        const response = await fetch('/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestData)
+        });
+        
+        console.log(`Response received with status: ${response.status}`);
+        const data = await response.json();
+        console.log("Response data:", data);
 
-				const data = await response.json();
-
-				if (response.ok) {
-					NotificationSystem.show('Login successful!', 'success');
-					setTimeout(() => {
-						window.location.href = data.redirect_url;
-					}, 500);
-				} else {
-					errorContainer.textContent = data.error || 'An unknown error occurred.';
-					NotificationSystem.show(data.error || 'An unknown error occurred.', 'error');
-					handleFailedAttempt();
-				}
-			} catch (err) {
-				errorContainer.textContent = 'Network error. Please try again later.';
-				NotificationSystem.show('Network error. Please try again later.', 'error');
-			} finally {
-				loginButton.disabled = false;
-			}
-		});
-
+        if (response.ok) {
+            console.log("Login successful, preparing to redirect");
+            NotificationSystem.show('Login successful!', 'success');
+            setTimeout(() => {
+                console.log(`Redirecting to: ${data.redirect_url || '/'}`);
+                window.location.href = data.redirect_url || '/';
+            }, 500);
+        } else {
+            console.error("Login failed:", data.error);
+            errorContainer.textContent = data.error || 'An unknown error occurred.';
+            NotificationSystem.show(data.error || 'An unknown error occurred.', 'error');
+            handleFailedAttempt();
+        }
+    } catch (err) {
+        console.error('Login error:', err);
+        errorContainer.textContent = 'Network error. Please try again later.';
+        NotificationSystem.show('Network error. Please try again later.', 'error');
+    } finally {
+        console.log("Resetting button state");
+        buttonText.style.opacity = '1';
+        loader.style.display = 'none';
+        loginButton.disabled = false;
+    }
+});
 		// Format Time Function (HH:MM:SS)
 		function formatTime(seconds) {
 			const hrs = Math.floor(seconds / 3600);
