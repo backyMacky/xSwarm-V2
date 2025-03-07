@@ -1,3 +1,8 @@
+"""
+This module defines the AgentFactory class for managing AI assistant agents.
+It provides functionalities to load, validate, create, and save agent definitions from a JSON configuration file.
+"""
+
 from core import *
 from agents.librarian_agent import LibrarianAgent
 import logging

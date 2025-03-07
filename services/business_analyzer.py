@@ -1,3 +1,7 @@
+"""
+This module provides the BusinessAnalyzer class, which coordinates multi-agent analysis using the AutoGen system.
+It integrates various services such as OpenAIAssistant, WebScraper, KeywordAnalyzer, FinancialDataRetriever, and others to provide comprehensive business analysis.
+"""
 from core import *
 from services.openai import OpenAIAssistant
 from services.domain_cache import DomainCache

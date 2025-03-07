@@ -8,6 +8,7 @@ import uuid
 import logging
 from typing import Dict, List, Any, Optional, Union
 import time
+import requests
 
 from .base import VectorDBConnector
 
@@ -44,6 +45,7 @@ class AirweaveConnector(VectorDBConnector):
             raise ImportError("Airweave Python client not installed. Run 'pip install airweave-client'")
         
         self.url = config.get("url", "http://localhost:8080")
+        self.api_base_url = config.get("api_base_url", "https://api.airweave.ai")
         self.api_key = config.get("api_key")
         self.timeout = config.get("timeout", 60)
         self.client = None
@@ -425,4 +427,146 @@ class AirweaveConnector(VectorDBConnector):
             }
             where_filter["operands"].append(operand)
         
-        return where_filter 
+        return where_filter
+
+    # Complex API Methods using REST API endpoints
+
+    def api_search_objects(self, query: str, sync_id: Optional[str] = None, metadata_filter: Optional[Any] = None) -> List[Dict[str, Any]]:
+        """Search for objects using the Airweave API endpoint /search/objects."""
+        import json
+        headers = {"x-api-key": self.api_key} if self.api_key else {}
+        params = {"query": query}
+        if sync_id:
+            params["sync_id"] = sync_id
+        if metadata_filter:
+            params["metadata_filter"] = json.dumps(metadata_filter) if isinstance(metadata_filter, list) else metadata_filter
+
+        try:
+            response = requests.get(f"{self.api_base_url}/search/objects", headers=headers, params=params, timeout=self.timeout)
+            response.raise_for_status()
+            results = response.json()
+            self.logger.info(f"API Search returned {len(results)} objects for query '{query}'")
+            return results
+        except Exception as e:
+            self.logger.error(f"Failed API search for query '{query}': {str(e)}")
+            return []
+
+    def get_entity_definitions(self) -> List[Dict[str, Any]]:
+        """Retrieve entity definitions via the Airweave API."""
+        headers = {"x-api-key": self.api_key} if self.api_key else {}
+        try:
+            response = requests.get(f"{self.api_base_url}/entities", headers=headers, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Retrieved entity definitions successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to retrieve entity definitions: {str(e)}")
+            return []
+
+    def create_entity_definition(self, entity_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a new entity definition via the Airweave API."""
+        headers = {"x-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else {"Content-Type": "application/json"}
+        try:
+            response = requests.post(f"{self.api_base_url}/entities", headers=headers, json=entity_data, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Entity definition created successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to create entity definition: {str(e)}")
+            return {}
+
+    def update_entity_definition(self, entity_id: str, entity_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Update an existing entity definition via the Airweave API."""
+        headers = {"x-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else {"Content-Type": "application/json"}
+        try:
+            response = requests.put(f"{self.api_base_url}/entities/{entity_id}", headers=headers, json=entity_data, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Entity definition updated successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to update entity definition: {str(e)}")
+            return {}
+
+    def list_entity_relations(self) -> List[Dict[str, Any]]:
+        """List all entity relations via the Airweave API."""
+        headers = {"x-api-key": self.api_key} if self.api_key else {}
+        try:
+            response = requests.get(f"{self.api_base_url}/entities/relations", headers=headers, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Retrieved entity relations successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to retrieve entity relations: {str(e)}")
+            return []
+
+    def create_entity_relation(self, relation_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a new entity relation via the Airweave API."""
+        headers = {"x-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else {"Content-Type": "application/json"}
+        try:
+            response = requests.post(f"{self.api_base_url}/entities/relations", headers=headers, json=relation_data, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Entity relation created successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to create entity relation: {str(e)}")
+            return {}
+
+    def update_entity_relation(self, relation_id: str, relation_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Update an existing entity relation via the Airweave API."""
+        headers = {"x-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else {"Content-Type": "application/json"}
+        try:
+            response = requests.put(f"{self.api_base_url}/entities/relations/{relation_id}", headers=headers, json=relation_data, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Entity relation updated successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to update entity relation: {str(e)}")
+            return {}
+
+    def get_entity_definitions_by_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
+        """Retrieve entity definitions by a list of IDs via the Airweave API."""
+        headers = {"x-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else {"Content-Type": "application/json"}
+        try:
+            response = requests.post(f"{self.api_base_url}/entities/get_by_ids", headers=headers, json={"ids": ids}, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Retrieved entity definitions by IDs successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to retrieve entity definitions by ids: {str(e)}")
+            return []
+
+    def list_transformers(self) -> List[Dict[str, Any]]:
+        """List all transformers via the Airweave API."""
+        headers = {"x-api-key": self.api_key} if self.api_key else {}
+        try:
+            response = requests.get(f"{self.api_base_url}/transformers", headers=headers, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Retrieved transformers successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to list transformers: {str(e)}")
+            return []
+
+    def create_transformer(self, transformer_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a new transformer via the Airweave API."""
+        headers = {"x-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else {"Content-Type": "application/json"}
+        try:
+            response = requests.post(f"{self.api_base_url}/transformers", headers=headers, json=transformer_data, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Transformer created successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to create transformer: {str(e)}")
+            return {}
+
+    def update_transformer(self, transformer_id: str, transformer_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Update an existing transformer via the Airweave API."""
+        headers = {"x-api-key": self.api_key, "Content-Type": "application/json"} if self.api_key else {"Content-Type": "application/json"}
+        try:
+            response = requests.put(f"{self.api_base_url}/transformers/{transformer_id}", headers=headers, json=transformer_data, timeout=self.timeout)
+            response.raise_for_status()
+            self.logger.info("Transformer updated successfully")
+            return response.json()
+        except Exception as e:
+            self.logger.error(f"Failed to update transformer: {str(e)}")
+            return {} 
