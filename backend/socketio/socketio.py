@@ -92,7 +92,7 @@ def default_error_handler(e: Exception) -> None:
 @socketio.on('submit_form')
 def handle_form_submission(data: Dict[str, Any]) -> None:
     """
-    Handle form submission via SocketIO.
+    Handle form submission via SocketIO with comprehensive error handling.
     Validates input, sets up analysis, and emits progress/results.
     """
     ip: str = request.remote_addr
@@ -218,44 +218,88 @@ def handle_form_submission(data: Dict[str, Any]) -> None:
             emit('form_response', test_response, room=request.sid)
             return 
 
-        # --- Run analysis ---
-        result = analyzer.run_analysis(
-            project_brief=form_data['project_brief'],
-            focus_areas=focus_areas,
-            mode=form_data['mode'],
-            model=form_data['model'],
-            temperature=form_data['temperature'],
-            max_round=form_data['max_round']
-        )
-
-        # --- Handle analysis errors ---
-        if isinstance(result, dict) and result.get('status') == 'error':
+        # --- Run analysis with robust error handling ---
+        try:
+            result = analyzer.run_analysis(
+                project_brief=form_data['project_brief'],
+                focus_areas=focus_areas,
+                mode=form_data['mode'],
+                model=form_data['model'],
+                temperature=form_data['temperature'],
+                max_round=form_data['max_round']
+            )
+            
+            # Check if result is an error dict or a successful HTML string
+            if isinstance(result, dict) and result.get('status') == 'error':
+                # Format error message with proper HTML
+                error_html = result.get('result', '')
+                if not error_html:
+                    error_html = (
+                        f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">'
+                        f'Analysis Error: {result.get("error", "Unknown error occurred")}</div>'
+                    )
+                
+                emit_response('error', room=request.sid,
+                              result=error_html,
+                              metadata=result.get('metadata', {}))
+                return
+            
+            # Success case - emit the result
+            emit('form_response', {
+                'status': 'success',
+                'result': Markup(result) if isinstance(result, str) else result,
+                'metadata': {
+                    'execution_time': (datetime.now() - execution_metadata['start_time']).total_seconds(),
+                    'request_id': execution_metadata['request_id']
+                }
+            }, room=request.sid)
+            
+        except Exception as analysis_error:
+            # Catch any exceptions from run_analysis
+            logger.exception(f"Analysis execution failed: {str(analysis_error)}")
+            # Create a user-friendly error message with any partial results if available
+            error_html = ''
+            
+            if hasattr(analyzer, 'last_groupchat') and analyzer.last_groupchat:
+                # Try to extract and format partial results
+                try:
+                    partial_results = analyzer._format_agent_responses(analyzer.last_groupchat.messages)
+                    if partial_results:
+                        error_html = (
+                            '<div class="partial-results bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">'
+                            '<h3 class="text-lg font-medium text-yellow-800">Partial Results Available</h3>'
+                            '<p class="text-yellow-700">The analysis encountered an error but some results were generated:</p>'
+                            '</div>'
+                            f'{partial_results}'
+                        )
+                except Exception as format_error:
+                    logger.error(f"Failed to format partial results: {str(format_error)}")
+            
+            # Add the error message if no partial results are available
+            if not error_html:
+                error_html = (
+                    '<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">'
+                    f'Analysis Error: {str(analysis_error)}</div>'
+                )
+            
             emit_response('error', room=request.sid,
-                          result=(
-                              f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">'
-                              f'Analysis Error: {result["error"]}</div>'
-                          ),
-                          metadata=result.get('metadata', {}))
-            return
-
-        # --- Emit success response with analysis results ---
-        emit('form_response', {
-            'status': 'success',
-            'result': Markup(result) if isinstance(result, str) else result,
-            'metadata': {
-                'execution_time': (datetime.now() - execution_metadata['start_time']).total_seconds(),
-                'request_id': execution_metadata['request_id']
-            }
-        }, room=request.sid)
+                          result=error_html,
+                          request_id=execution_metadata['request_id'])
 
     except Exception as e:
+        # Global exception handler for any other errors
         logger.exception("WebSocket processing failed:")
+        error_html = (
+            '<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">'
+            f'System Error: {str(e)}</div>'
+        )
         emit_response('error', room=request.sid,
-                      result=ERROR_MESSAGE_TEMPLATE.format(error=str(e)),
+                      result=error_html,
                       request_id=execution_metadata.get('request_id', 'unknown'))
     finally:
-        # Reset the analysis state for this IP to allow future analyses.
+        # Always reset the analysis state for this IP to allow future analyses
         running_analyses.pop(ip, None)
+        logger.info(f"Completed processing for {ip} - SID: {request.sid}")
 
 @socketio.on('connect')
 def handle_connect() -> Response:

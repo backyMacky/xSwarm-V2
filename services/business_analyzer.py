@@ -986,6 +986,7 @@ class BusinessAnalyzer:
         - Raise questions or points of clarification if any data, claim or insight seem unclear.
         - Make sure that agents do not repeat what the other agent came up with, be novator in the approach and provide perspecives and sometimes be paranoid or critique work of others.
         - Avoid repetition of what other agents said. Bring new perspectives based on your character!
+        - AVOID USING emoticons!
         """
     
         system_context =f"""
@@ -1281,20 +1282,34 @@ class BusinessAnalyzer:
                     logging.error(error_message)
                     return f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">{error_message}</div>'
 
-    def run_analysis(self, project_brief: str, focus_areas: Optional[List[str]] = None, mode: str = 'project', model: str = None, temperature: float = None, max_round: int = None) -> str:
+    def run_analysis(self, project_brief: str, focus_areas: Optional[List[str]] = None, mode: str = 'project', 
+                     model: str = None, temperature: float = None, max_round: int = None) -> Union[str, Dict]:
         """
         Runs the multi-agent analysis on the provided project brief.
-        
+    
         Args:
             project_brief (str): The main description of the project.
+            focus_areas (Optional[List[str]]): Optional focus areas to guide analysis
+            mode (str): Type of analysis to run ('project', 'negotiation', etc.)
             model (str, optional): The AI model to use. Overrides config if provided.
             temperature (float, optional): The temperature setting for the model. Overrides config if provided.
             max_round (int, optional): Maximum number of conversation rounds. Overrides config if provided.
-        
+    
         Returns:
-            str: The final analysis result in HTML format.
+            Union[str, Dict]: The final analysis result in HTML format, or an error dict with status and message
         """
         logging.info("Running analysis...")
+    
+        # Initialize results variable at the beginning to prevent UnboundLocalError
+        results = ""
+
+        # Track execution state
+        execution_state = {
+            'stage': 'initializing',
+            'start_time': datetime.now(),
+            'progress': 0,
+            'completed_stages': []
+        }
 
         if focus_areas is None:
             focus_areas = []
@@ -1306,6 +1321,9 @@ class BusinessAnalyzer:
                 "Analysis Started",
                 f"Initializing analysis environment for {mode}"
             )
+
+            execution_state['stage'] = 'configuration'
+            execution_state['progress'] = 10
 
             # Update config if customization is provided
             if model:
@@ -1322,6 +1340,8 @@ class BusinessAnalyzer:
                 self.config.MAX_ROUND = max_round
 
             self.progress_monitor.update_stage_progress(50)
+            execution_state['progress'] = 20
+            execution_state['completed_stages'].append('configuration')
 
                 # Stage 2: Process
             self.progress_monitor.advance_stage()
@@ -1330,6 +1350,8 @@ class BusinessAnalyzer:
                 "Analyzing project brief and gathering data"
             )
 
+            execution_state['stage'] = 'prompt_creation'
+            execution_state['progress'] = 30
             # Get initial prompt and system context from create_analysis_prompt
             prompts = self.create_analysis_prompt(project_brief, focus_areas, mode)
             initial_prompt = prompts["initial_prompt"]
@@ -1345,6 +1367,8 @@ class BusinessAnalyzer:
             self.log_message(f"\n\n****************************\n\n\n\n")
             self.progress_monitor.update_stage_progress(75)
 
+            execution_state['progress'] = 80
+            execution_state['completed_stages'].append('agent_collaboration')
 
             self.progress_monitor.advance_stage()
             self.progress_monitor.add_activity(
@@ -1384,6 +1408,7 @@ class BusinessAnalyzer:
             results = []
             current_agent = None
             current_messages = []
+            execution_state['stage'] = 'results_processing'
 
             for message in groupchat.messages:
                 # Extract message properties consistently
@@ -1434,9 +1459,11 @@ class BusinessAnalyzer:
             # Stage 4: Finalize
             #self.progress_monitor.advance_stage()
             #self.progress_monitor.add_activity(
-                "Finalizing",
+            #    "Finalizing",
             #    "Preparing analysis results"
             #)
+
+            execution_state['stage'] = 'finalizing'
 
            # Process the last agent's messages
             if current_agent and current_messages:
@@ -1466,7 +1493,7 @@ class BusinessAnalyzer:
             key_insights = self._generate_key_insights()
             results = self._format_agent_responses(self.last_groupchat.messages)
 
-            results_e = self._basic_sanitize(expert_advice)
+            results_e = markdown_to_html(self._basic_sanitize(expert_advice)) # expert results overview + add markdown
 
             # Log the final result
             # Save HTML result
@@ -1590,24 +1617,30 @@ class BusinessAnalyzer:
         except Exception as e:
             error_message = f"Error during analysis: {str(e)}"
             self.logger.error(error_message)
+            self.logger.error(traceback.format_exc())
+        
             self.progress_monitor.add_activity(
                 "Error",
                 error_message
             )
-
-            # Generate the partial response with the available results
-            partial_result = (
-                '<div class="analysis-results glass-card p-6 lg:p-8 rounded-xl shadow-lg my-8 w-full">'
-                f'{results}'
-                '</div>'
-            )
-
-            return partial_result, {
+        
+            # Create partial response if possible
+            partial_result = ""
+            if 'results' in locals() and results:
+                partial_result = f'<div class="analysis-results glass-card p-6 lg:p-8 rounded-xl shadow-lg my-8 w-full">{results}</div>'
+            else:
+                partial_result = '<div class="analysis-results glass-card p-6 lg:p-8 rounded-xl shadow-lg my-8 w-full"><div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">Error occurred during analysis. Please try again or contact support.</div></div>'
+        
+            # Return a structured error response
+            return {
                 'status': 'error',
+                'result': partial_result,
                 'error': str(e),
+                'execution_state': execution_state,
                 'metadata': {
-                    'execution_time': (datetime.now() - self.execution_metadata['start_time']).total_seconds(),
-                    'request_id': self.execution_metadata['request_id']
+                    'execution_time': (datetime.now() - execution_state['start_time']).total_seconds(),
+                    'request_id': self.execution_metadata['request_id'],
+                    'traceback': traceback.format_exc()
                 }
             }
 

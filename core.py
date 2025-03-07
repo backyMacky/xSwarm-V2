@@ -215,6 +215,16 @@ class Config:
         'microphone': "'none'"
     })
 
+    # New vector database configuration
+    VECTOR_DB_CONFIG: Dict[str, Dict[str, Any]] = field(default_factory=lambda: {
+        db_type: json.loads(config) if isinstance(config, str) else config
+        for db_type, config in {
+            'weaviate': os.getenv('WEAVIATE_CONFIG', '{}'),
+            'airweave': os.getenv('AIRWEAVE_CONFIG', '{}'),
+        }.items()
+        if config and config != '{}'
+    })
+
     def __post_init__(self):
         """Initialize additional attributes after dataclass initialization"""
         self.settings_cache = {}  # Store settings per IP

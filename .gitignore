@@ -404,4 +404,5 @@ scraper_logs/
 cache/
 logs/
 
-__pycache__/
+__pycache__
+xswenv/
