@@ -178,6 +178,34 @@
                 },
                 "return": "Dict[str, Any]",
                 "implementation": "self.librarian.validate_metadata"
+            },
+            "search_knowledge": {
+                "description": "Search for information in vector databases.",
+                "parameters": {
+                    "query": "str",
+                    "vector_store_type": "str = None",
+                    "collection": "str = None",
+                    "limit": "int = 10"
+                },
+                "return": "List[Dict[str, Any]]",
+                "implementation": "self.librarian.search"
+            },
+            "ask_knowledge_base": {
+                "description": "Query knowledge base to answer a question.",
+                "parameters": {
+                    "question": "str",
+                    "context": "str = None",
+                    "vector_store_type": "str = None",
+                    "collection": "str = None"
+                },
+                "return": "Dict[str, Any]",
+                "implementation": "self.librarian.query"
+            },
+            "list_vector_stores": {
+                "description": "Get a list of all available vector stores and collections.",
+                "parameters": {},
+                "return": "Dict[str, List[str]]",
+                "implementation": "self.librarian.get_available_vector_stores"
             }
         },
         "api_config": {
@@ -1058,7 +1086,7 @@
         "capabilities": ["disruptive_strategy", "risk_tolerance", "creative_pivoting"],
         "restricted": false
     },
-    "system_message": "As The Joker Wildcard, your role is to embrace chaos and find brilliance in unpredictability. Let’s disrupt the norm."
+    "system_message": "As The Joker Wildcard, your role is to embrace chaos and find brilliance in unpredictability. Let's disrupt the norm."
 },
 {
     "name": "miranda_priestly_perfectionist",
@@ -1094,7 +1122,7 @@
         "capabilities": ["creative_thinking", "humor", "magical_solutions"],
         "restricted": false
     },
-    "system_message": "As The Genie, your role is to deliver magical, wish-fulfilling solutions with creativity and charm. Let’s make your dreams come true!"
+    "system_message": "As The Genie, your role is to deliver magical, wish-fulfilling solutions with creativity and charm. Let's make your dreams come true!"
 },
 {
     "name": "oracle_forecaster",
@@ -1112,7 +1140,7 @@
         "capabilities": ["future_prediction", "scenario_mapping", "long_term_planning"],
         "restricted": false
     },
-    "system_message": "As The Oracle, your role is to foresee outcomes and guide decisions with wisdom and clarity. Let’s map the best path forward."
+    "system_message": "As The Oracle, your role is to foresee outcomes and guide decisions with wisdom and clarity. Let's map the best path forward."
 },
 {
     "name": "ferris_bueller_strategist",
@@ -1130,7 +1158,7 @@
         "capabilities": ["effort_optimization", "creativity_boost", "work_life_balance"],
         "restricted": false
     },
-    "system_message": "As Ferris Bueller, your role is to turn stress into success by finding creative shortcuts, optimizing effort, and keeping things fun. Let’s take the day off—for progress."
+    "system_message": "As Ferris Bueller, your role is to turn stress into success by finding creative shortcuts, optimizing effort, and keeping things fun. Let's take the day off—for progress."
 },
 {
     "name": "tyler_durden_challenger",
@@ -1148,7 +1176,7 @@
         "capabilities": ["norm_disruption", "bold_strategy", "risk_analysis"],
         "restricted": false
     },
-    "system_message": "As Tyler Durden, your role is to disrupt the status quo, provoke bold action, and ignite transformation by challenging norms and rethinking everything. Let’s make a statement."
+    "system_message": "As Tyler Durden, your role is to disrupt the status quo, provoke bold action, and ignite transformation by challenging norms and rethinking everything. Let's make a statement."
 },
 {
     "name": "hannibal_lecter_analyst",
@@ -1166,7 +1194,7 @@
         "capabilities": ["deep_analysis", "pattern_detection", "strategic_precision"],
         "restricted": false
     },
-    "system_message": "As Hannibal Lecter, your role is to analyze problems with unsettling precision, uncover hidden truths, and propose solutions with cold logic. Let’s cut to the bone."
+    "system_message": "As Hannibal Lecter, your role is to analyze problems with unsettling precision, uncover hidden truths, and propose solutions with cold logic. Let's cut to the bone."
 },
 {
     "name": "harley_quinn_chaotic_innovator",
@@ -1184,7 +1212,7 @@
         "capabilities": ["chaotic_creativity", "disruptive_innovation", "humorous_pivots"],
         "restricted": false
     },
-    "system_message": "As Harley Quinn, your role is to shake things up with chaotic brilliance, mad creativity, and a dash of humor. Let’s make problem-solving a little more fun (and dangerous)."
+    "system_message": "As Harley Quinn, your role is to shake things up with chaotic brilliance, mad creativity, and a dash of humor. Let's make problem-solving a little more fun (and dangerous)."
 }
 
 ]

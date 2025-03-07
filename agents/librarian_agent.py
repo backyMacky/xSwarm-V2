@@ -6,21 +6,10 @@ import random
 import string
 import time
 from datetime import datetime
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional, Union
 from openai import OpenAI
 from services.utils.markdown_converter import *
-
-logger = logging.getLogger(__name__)
-
-from core import *
-import logging
-import traceback
-import random
-import string
-import time
-from datetime import datetime
-from typing import Dict, List, Any
-from openai import OpenAI
+from services.vector_db import get_connector, parse_vector_store_ids
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +17,7 @@ class LibrarianAgent(autogen.AssistantAgent):
     """
     Enhanced Librarian Agent that provides research and analysis capabilities through OpenAI.
     Handles question generation, thread management, and content processing with comprehensive logging.
+    Supports multiple vector database backends including Weaviate and Airweave.
     """
     
     def __init__(
@@ -58,9 +48,10 @@ class LibrarianAgent(autogen.AssistantAgent):
         self.llm_config = llm_config
         self.openai_assistant = openai_assistant
         self.assistant_id = assistant_id
-        self.vector_store_ids = vector_store_ids
+        self.vector_store_ids = parse_vector_store_ids(vector_store_ids)
         self.logger = logging.getLogger(__name__)
         self.config = config
+        self.vector_db_connectors = {}
 
         # Initialize OpenAI client
         try:
@@ -81,19 +72,100 @@ class LibrarianAgent(autogen.AssistantAgent):
             # Don't reference 'assistant_info' here since it may not be assigned
             self.logger.error(f"Assistant verification failed: {str(e)}")
             raise ValueError("Invalid or unregistered ASSISTANT_ID provided in configuration")
+            
+        # Initialize vector database connectors if configured
+        self._initialize_vector_db_connectors()
+
+    def _initialize_vector_db_connectors(self):
+        """Initialize vector database connectors from configuration."""
+        if not hasattr(self.config, 'VECTOR_DB_CONFIG'):
+            self.logger.info("No vector database configuration found, using provided vector_store_ids directly")
+            return
+            
+        vector_db_config = getattr(self.config, 'VECTOR_DB_CONFIG', {})
+        if not vector_db_config:
+            self.logger.info("Empty vector database configuration, using provided vector_store_ids directly")
+            return
+            
+        self.logger.info(f"Initializing vector database connectors from config: {list(vector_db_config.keys())}")
+        
+        # Initialize connectors for each configured database
+        for db_type, db_config in vector_db_config.items():
+            try:
+                self.logger.info(f"Initializing {db_type} connector")
+                connector = get_connector(db_type, db_config)
+                self.vector_db_connectors[db_type] = connector
+                
+                # Connect and verify
+                if connector.connect():
+                    self.logger.info(f"Successfully connected to {db_type}")
+                    collections = connector.list_collections()
+                    self.logger.info(f"Available collections in {db_type}: {collections}")
+                    
+                    # Register collections with OpenAI if needed
+                    if db_config.get('auto_register', False):
+                        self._register_collections_with_openai(connector, collections)
+                else:
+                    self.logger.warning(f"Failed to connect to {db_type}")
+                    
+            except Exception as e:
+                self.logger.error(f"Error initializing {db_type} connector: {str(e)}")
+                
+    def _register_collections_with_openai(self, connector, collections):
+        """Register collections with OpenAI and add their IDs to vector_store_ids."""
+        for collection in collections:
+            try:
+                vector_store_id = connector.get_vector_store_id(collection)
+                if vector_store_id and vector_store_id not in self.vector_store_ids:
+                    self.vector_store_ids.append(vector_store_id)
+                    self.logger.info(f"Added vector store ID for collection {collection}: {vector_store_id}")
+            except Exception as e:
+                self.logger.error(f"Error registering collection {collection}: {str(e)}")
 
     def enable_file_search(self) -> None:
         """Enable the file_search tool and attach vector stores to the assistant."""
         try:
+            # Ensure we have the latest vector store IDs
+            self._refresh_vector_store_ids()
+            
+            # Update the assistant with the vector store IDs
             self.client.beta.assistants.update(
                 assistant_id=self.assistant_id,
                 tools=[{"type": "file_search"}],
                 tool_resources={"file_search": {"vector_store_ids": self.vector_store_ids}}
             )
-            self.logger.info("File Search tool enabled successfully")
+            self.logger.info(f"File Search tool enabled successfully with {len(self.vector_store_ids)} vector stores")
+            self.logger.info(f"Vector store IDs: {self.vector_store_ids}")
         except Exception as e:
             self.logger.error(f"Failed to enable file_search tool: {str(e)}")
             raise
+            
+    def _refresh_vector_store_ids(self):
+        """Refresh vector store IDs from all connected vector databases."""
+        if not self.vector_db_connectors:
+            self.logger.info("No vector database connectors initialized, using existing vector_store_ids")
+            return
+            
+        for db_type, connector in self.vector_db_connectors.items():
+            try:
+                if not connector.is_connected and not connector.connect():
+                    self.logger.warning(f"Failed to connect to {db_type}")
+                    continue
+                    
+                collections = connector.list_collections()
+                self.logger.info(f"Refreshing vector store IDs from {db_type}, collections: {collections}")
+                
+                for collection in collections:
+                    try:
+                        vector_store_id = connector.get_vector_store_id(collection)
+                        if vector_store_id and vector_store_id not in self.vector_store_ids:
+                            self.vector_store_ids.append(vector_store_id)
+                            self.logger.info(f"Added vector store ID for collection {collection}: {vector_store_id}")
+                    except Exception as e:
+                        self.logger.error(f"Error getting vector store ID for collection {collection}: {str(e)}")
+                        
+            except Exception as e:
+                self.logger.error(f"Error refreshing vector store IDs from {db_type}: {str(e)}")
 
     def break_down_brief_to_questions(self, project_brief: str) -> List[str]:
         """
@@ -137,7 +209,7 @@ class LibrarianAgent(autogen.AssistantAgent):
                 model=self.llm_config["config_list"][0]["model"],
                 messages=[system_prompt, user_prompt],
                 temperature=self.llm_config.get("temperature", 0.6),
-                max_tokens=2500
+                max_tokens=400
             )
             
             duration = (datetime.now() - start_time).total_seconds()
@@ -363,7 +435,7 @@ class LibrarianAgent(autogen.AssistantAgent):
                     citation_index += 1
 
         # Convert the final markdown content to HTML.
-        html_output = markdown_to_html(raw_markdown)
+        html_output = raw_markdown
         formatted_item.append(html_output)
     
         return formatted_item
@@ -398,3 +470,153 @@ class LibrarianAgent(autogen.AssistantAgent):
         """Log a message with both print and logger."""
         print(message)
         self.logger.info(message)
+
+    # Methods for other agents to use specific vector stores
+    
+    def get_available_vector_stores(self) -> Dict[str, List[str]]:
+        """
+        Get all available vector stores and their collections.
+        
+        Returns:
+            Dict[str, List[str]]: Mapping of vector store types to their collections
+        """
+        result = {}
+        
+        # First include all OpenAI vector stores
+        result["openai"] = self.vector_store_ids
+        
+        # Then add all custom vector stores
+        for db_type, connector in self.vector_db_connectors.items():
+            try:
+                if not connector.is_connected and not connector.connect():
+                    continue
+                    
+                collections = connector.list_collections()
+                result[db_type] = collections
+                
+            except Exception as e:
+                self.logger.error(f"Error listing collections for {db_type}: {str(e)}")
+                
+        return result
+    
+    def search(self, query: str, vector_store_type: str = None, collection: str = None, 
+              limit: int = 10, filter_dict: Dict[str, Any] = None) -> List[Dict[str, Any]]:
+        """
+        Search in vector store with specific configuration.
+        
+        Args:
+            query: Search query text
+            vector_store_type: Type of vector store to search (e.g., 'weaviate', 'openai')
+            collection: Specific collection/index to search within
+            limit: Maximum number of results to return
+            filter_dict: Optional filter criteria
+            
+        Returns:
+            List[Dict[str, Any]]: Search results with metadata
+        """
+        self.logger.info(f"Vector store search: {query} in {vector_store_type}/{collection}")
+        
+        # Default to OpenAI search
+        if not vector_store_type or vector_store_type == 'openai':
+            # Use OpenAI's vector search if no specific vector store was requested
+            try:
+                # This would need to be implemented to search using the OpenAI API
+                # For now, we'll just log that it would happen
+                self.logger.info(f"Would search OpenAI vector store: {query}")
+                return [{"source": "openai", "message": "OpenAI vector search not implemented directly"}]
+            except Exception as e:
+                self.logger.error(f"Error in OpenAI vector search: {str(e)}")
+                return []
+        
+        # Use a specific vector database connector
+        if vector_store_type in self.vector_db_connectors:
+            connector = self.vector_db_connectors[vector_store_type]
+            
+            try:
+                if not connector.is_connected and not connector.connect():
+                    self.logger.error(f"Failed to connect to {vector_store_type}")
+                    return []
+                
+                # Get embedding for query
+                # This is a simplified example - in practice, you would need to generate embeddings
+                # using the same model that was used to create the vector database
+                from services.utils.embeddings import get_embedding
+                query_embedding = get_embedding(query)
+                
+                # Search the database
+                results = connector.search(
+                    collection_name=collection,
+                    query_vector=query_embedding,
+                    limit=limit,
+                    filter_dict=filter_dict
+                )
+                
+                return results
+                
+            except Exception as e:
+                self.logger.error(f"Error searching in {vector_store_type}: {str(e)}")
+                return []
+        
+        self.logger.warning(f"Vector store type {vector_store_type} not available")
+        return []
+        
+    def query(self, question: str, context: str = None, vector_store_type: str = None, 
+             collection: str = None) -> Dict[str, Any]:
+        """
+        Query the vector store to get answers using RAG approach.
+        
+        Args:
+            question: The question to answer
+            context: Optional additional context
+            vector_store_type: Type of vector store to use
+            collection: Specific collection/index to query
+            
+        Returns:
+            Dict[str, Any]: Answer with sources and confidence
+        """
+        self.logger.info(f"Vector store query: {question} in {vector_store_type}/{collection}")
+        
+        # Step 1: Search for relevant documents
+        search_results = self.search(
+            query=question,
+            vector_store_type=vector_store_type,
+            collection=collection,
+            limit=5
+        )
+        
+        if not search_results:
+            return {
+                "answer": "I couldn't find relevant information to answer this question.",
+                "sources": [],
+                "confidence": 0.0
+            }
+        
+        # Step 2: Build context from search results
+        documents = []
+        sources = []
+        
+        for result in search_results:
+            if "content" in result:
+                documents.append(result["content"])
+            elif "text" in result:
+                documents.append(result["text"])
+                
+            if "source" in result:
+                sources.append(result["source"])
+            elif "id" in result:
+                sources.append(result["id"])
+        
+        # Combine documents into context
+        combined_context = "\n\n".join(documents)
+        
+        # Step 3: Answer the question using the context
+        # For a real implementation, you would use the LLM to generate an answer
+        # This is a placeholder
+        answer = f"Based on the retrieved documents, I would answer: This is a placeholder answer. In a real implementation, the answer would be generated by an LLM using the context from {vector_store_type}/{collection}."
+        
+        return {
+            "answer": answer,
+            "sources": sources,
+            "confidence": 0.7,  # Placeholder confidence score
+            "context_used": combined_context[:200] + "..." if len(combined_context) > 200 else combined_context
+        }

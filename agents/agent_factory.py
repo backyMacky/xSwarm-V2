@@ -244,29 +244,18 @@ class AgentFactory:
     @classmethod
     def create_agent(cls, agent_def: Dict, config: Config) -> Optional[autogen.AssistantAgent]:
         """
-        Creates an agent instance from a validated definition.
-        
-        This method handles:
-        - Definition validation
-        - Agent type-specific instantiation
-        - Configuration application
-        - Error handling and logging
+        Create an agent instance based on the provided agent definition.
         
         Args:
-            agent_def (Dict): The validated agent definition
-            config (Config): Configuration object containing necessary parameters
+            agent_def: Agent definition dictionary
+            config: Configuration object
             
         Returns:
-            Optional[autogen.AssistantAgent]: Created agent instance if successful
-            
-        Raises:
-            ValueError: If the agent definition is invalid
-            RuntimeError: If agent creation fails
+            Optional[autogen.AssistantAgent]: Created agent or None if creation fails
         """
-        logger = logging.getLogger(__name__)
-        
         if not cls.validate_agent(agent_def):
-            raise ValueError("Invalid agent definition provided")
+            logger.error(f"Invalid agent definition: {agent_def.get('name', 'unknown')}")
+            return None
             
         try:
             name = str(agent_def['name']).lower()
@@ -291,7 +280,8 @@ class AgentFactory:
                     system_message=system_message,
                     openai_assistant=config.openai_assistant,
                     assistant_id=config.ASSISTANT_ID,
-                    vector_store_ids=config.VECTOR_STORE_IDS
+                    vector_store_ids=config.VECTOR_STORE_IDS,
+                    config=config  # Make sure we pass config to LibrarianAgent
                 )
             else:
                 if not hasattr(config, 'llm_config'):
@@ -302,6 +292,14 @@ class AgentFactory:
                     llm_config=config.llm_config,
                     system_message=system_message
                 )
+                
+                # Check if this agent needs vector store access through a librarian
+                if 'api_config' in agent_def and 'vector_store' in agent_def['api_config']:
+                    vector_store_config = agent_def['api_config']['vector_store']
+                    logger.info(f"Agent {name} requires vector store access: {vector_store_config}")
+                    
+                    # Store vector store configuration on the agent for AgentFunctionHandler to use
+                    agent.vector_store_config = vector_store_config
                 
             logger.info(f"Successfully created agent '{name}' version '{agent_def['version']}'")
             

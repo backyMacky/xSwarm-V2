@@ -6,6 +6,7 @@
   <img src="https://img.shields.io/badge/Framework-Flask-green?style=for-the-badge&logo=flask" alt="Framework: Flask">
   <img src="https://img.shields.io/badge/AI-OpenAI_GPT-purple?style=for-the-badge&logo=openai" alt="AI: OpenAI GPT">
   <img src="https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge" alt="License: MIT">
+  <img src="https://img.shields.io/badge/Vector_DB-Weaviate_|_Airweave-orange?style=for-the-badge" alt="Vector DB: Weaviate | Airweave">
 </div>
 
 <div align="center">
@@ -22,6 +23,7 @@
 - [Installation](#-installation)
 - [Configuration](#-configuration)
 - [Agent System](#-agent-system)
+- [Vector Database Connectors](#-vector-database-connectors)
 - [User Interface](#-user-interface)
 - [API Documentation](#-api-documentation)
 - [Contributing](#-contributing)
@@ -456,6 +458,56 @@ classDiagram
     FinancialDataRetriever --> CompanyOverview: retrieves
     FinancialDataRetriever --> NewsSentiment: analyzes
 ```
+
+## 🔌 Vector Database Connectors
+
+The system includes a modular vector database connector system that supports multiple vector database backends:
+
+### Supported Vector Databases
+
+- **Weaviate**: A scalable vector search engine with semantic search capabilities
+- **Airweave**: Custom vector database with similar API to Weaviate
+
+### Configuration
+
+Vector databases can be configured through environment variables:
+
+```bash
+# Weaviate configuration
+WEAVIATE_CONFIG='{"url": "http://localhost:8080", "api_key": "your-api-key", "auto_register": true}'
+
+# Airweave configuration
+AIRWEAVE_CONFIG='{"url": "http://localhost:8081", "api_key": "your-api-key", "auto_register": true}'
+
+# Vector store IDs (can be used directly or populated automatically)
+VECTOR_STORE_IDS=vs_id1,vs_id2
+```
+
+### Usage with LibrarianAgent
+
+The LibrarianAgent automatically detects and uses configured vector databases:
+
+```python
+from agents.librarian_agent import LibrarianAgent
+
+# LibrarianAgent will automatically use configured vector databases
+librarian = LibrarianAgent(
+    name="librarian",
+    llm_config=llm_config,
+    system_message=system_message,
+    openai_assistant=openai_assistant,
+    assistant_id=assistant_id,
+    vector_store_ids=vector_store_ids,  # Can be empty if using auto_register
+    config=config  # Config object with VECTOR_DB_CONFIG
+)
+
+# Enable file search with all vector stores
+librarian.enable_file_search()
+```
+
+### Example
+
+See `examples/vector_db_example.py` for a complete example of using the vector database connectors.
 
 ## 🚀 Installation
 

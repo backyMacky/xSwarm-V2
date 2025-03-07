@@ -488,7 +488,7 @@ def main():
     # Instead of a proper string, we pass a DummyText object.
     # faulty_message = {"content": DummyText("What is good for the business?")}
     
-    valid_message = {"content": "What is good for business?"}
+    valid_message = {"content": "How to negotiate a better salary in Tanzania when i'm senior manager?"}
     result = agent.process_message(valid_message)
     print("\n--- Process Message Output ---")
     print(result)

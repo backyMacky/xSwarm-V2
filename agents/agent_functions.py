@@ -68,6 +68,32 @@ class AgentFunctionHandler:
             except json.JSONDecodeError:
                 args = {}
             
+            # Check if this is a vector store operation through librarian
+            is_vector_store_operation = False
+            agent_instance = None
+            vector_store_config = None
+            
+            # Find actual agent instance and its vector store config (if any)
+            for agent in self.analyzer.all_agents:
+                if agent.name == agent_name:
+                    agent_instance = agent
+                    if hasattr(agent, 'vector_store_config'):
+                        vector_store_config = agent.vector_store_config
+                        is_vector_store_operation = component_name == 'librarian'
+                    break
+            
+            # If using a librarian function with a specific vector store
+            if is_vector_store_operation and vector_store_config and hasattr(self.analyzer, 'librarian'):
+                self.logger.info(f"Agent {agent_name} using librarian with vector store: {vector_store_config}")
+                
+                # Handle vector store specific operations
+                if method_name == 'search' or method_name == 'query':
+                    # Add vector store information to args
+                    args['vector_store_type'] = vector_store_config.get('type', 'default')
+                    args['collection'] = vector_store_config.get('collection', 'default')
+                    self.logger.info(f"Vector store search parameters added: {args}")
+            
+            # Execute the method
             result = method(**args)
             return {'status': 'success', 'result': result}
 
