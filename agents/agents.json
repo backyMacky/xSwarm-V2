@@ -112,9 +112,12 @@
         "function_map": {
             "analyze_dataset": {
                 "description": "Analyze the provided research dataset and ensure FAIR compliance.",
-                "parameters": "[object Object]",
+                "parameters": {
+                    "dataset": "Dict[str, Any]",
+                    "ensure_fair": "bool = True"
+                },
                 "return": "Dict[str, Any]",
-                "implementation": ""
+                "implementation": "self.data_analyzer.analyze_dataset"
             }
         }
     },

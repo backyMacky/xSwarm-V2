@@ -91,7 +91,7 @@ app.config['SECRET_KEY'] = config.SECRET_KEY
 
 # Configure logging
 logging.basicConfig(
-    level=logging.ERROR,
+    level=logging.INFO,  # Changed from ERROR to INFO to show all information logs
     stream=sys.stdout,  # Ensure that the output stream is stdout
     encoding='utf-8'    # Set the encoding to 'utf-8'
 )

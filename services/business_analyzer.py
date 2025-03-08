@@ -2249,6 +2249,17 @@ class BusinessAnalyzer:
         Returns:
             tuple: (groupchat, manager) - The configured groupchat and manager
         """
+        # Check autogen version for compatibility warnings
+        try:
+            import autogen
+            import pkg_resources
+            autogen_version = pkg_resources.get_distribution("autogen").version
+            if autogen_version != "0.4.1":
+                self.log_message(f"Warning: This code was tested with autogen 0.4.1, but you are using version {autogen_version}.")
+                self.log_message("If you encounter errors, consider updating the code or reverting to autogen 0.4.1.")
+        except Exception as e:
+            self.log_message(f"Warning: Unable to verify autogen version: {str(e)}")
+        
         if max_round is None:
             max_round = self.config.MAX_ROUND
             
@@ -2309,15 +2320,24 @@ class BusinessAnalyzer:
             return "round_robin"
             
         # Create a more structured group chat with enhanced speaker selection
-        groupchat = autogen.GroupChat(
-            agents=agents,
-            messages=[{"role": "system", "content": system_context}],
-            max_round=max_round,
-            send_introductions=True,
-            speaker_selection_method=wait_for_completion_speaker_selection,  # Use our custom method
-            allow_repeat_speaker=True,  # Allow the same agent to continue if needed
-            max_consecutive_replies=3  # Allow up to 3 consecutive replies from the same agent
-        )
+        try:
+            groupchat = autogen.GroupChat(
+                agents=agents,
+                messages=[{"role": "system", "content": system_context}],
+                max_round=max_round,
+                send_introductions=True,
+                speaker_selection_method=wait_for_completion_speaker_selection,  # Use our custom method
+                allow_repeat_speaker=True  # Allow the same agent to continue if needed
+            )
+        except TypeError as e:
+            self.log_message(f"Error initializing GroupChat: {str(e)}")
+            self.log_message("Falling back to basic GroupChat configuration")
+            # Fallback to a more basic configuration if there are parameter issues
+            groupchat = autogen.GroupChat(
+                agents=agents,
+                messages=[{"role": "system", "content": system_context}],
+                max_round=max_round
+            )
         
         # Create the group chat manager with more robust configuration
         manager_config = self.config.llm_config.copy()
@@ -2353,12 +2373,21 @@ class BusinessAnalyzer:
                     if "gpt-4" in config.get("model", ""):
                         config["extra_body"]["max_tokens"] = 6000
         
-        manager = autogen.GroupChatManager(
-            groupchat=groupchat,
-            llm_config=manager_config,
-            is_termination_msg=lambda msg: "FINAL CONCLUSION" in msg.get("content", "").upper(),
-            max_consecutive_auto_reply=10  # Limit consecutive auto-replies to prevent runaway conversations
-        )
+        try:
+            manager = autogen.GroupChatManager(
+                groupchat=groupchat,
+                llm_config=manager_config,
+                is_termination_msg=lambda msg: "FINAL CONCLUSION" in msg.get("content", "").upper(),
+                max_consecutive_auto_reply=10  # Limit consecutive auto-replies to prevent runaway conversations
+            )
+        except TypeError as e:
+            self.log_message(f"Error initializing GroupChatManager: {str(e)}")
+            self.log_message("Falling back to basic GroupChatManager configuration")
+            # Fallback to a more basic configuration if there are parameter issues
+            manager = autogen.GroupChatManager(
+                groupchat=groupchat,
+                llm_config=manager_config
+            )
         
         return groupchat, manager
 
