@@ -29,6 +29,7 @@
 - [Contributing](#-contributing)
 - [License](#-license)
 - [Utility Modules](#-utility-modules)
+- [Modules Overview](#-modules-overview)
 
 ## 🔍 Overview
 
@@ -1054,6 +1055,44 @@ graph TD
 - Custom attribute lists
 
 These utilities ensure consistent text handling and presentation throughout the application.
+
+## Modules Overview
+
+This project is composed of several interrelated modules that together provide a powerful platform for business analysis, financial data retrieval, keyword extraction, and web scraping. Below is an overview of the main modules:
+
+- **Business Analyzer** (`services/business_analyzer.py`): 
+  - Orchestrates the analysis workflow by setting up agent interactions, initiating chats, logging messages, and processing analysis results.
+  - Integrates with financial data retrieval and web scraping components to provide comprehensive business insights.
+
+- **Financial Data Retriever** (`services/financial_data_retriever.py`): 
+  - Fetches, caches, and retrieves financial data such as company overviews, sector performance, and news sentiment using external APIs (e.g., AlphaVantage).
+  - Implements intelligent caching with time-based invalidation to reduce redundant API calls.
+
+- **Keyword Analyzer** (`services/keyword_analyzer.py`): 
+  - Extracts and analyzes critical keywords and key phrases from project briefs and business texts.
+  - Supports both traditional and OpenAI-based (chat) methods for keyword extraction and includes intent analysis to sharpen insights.
+
+- **OpenAI Assistant** (`services/openai_assistant.py`): 
+  - Serves as a placeholder for integrating OpenAI's API, enabling advanced natural language processing capabilities for enhancing analysis and keyword extraction.
+
+- **WebScraper** (`services/webscraper.py`): 
+  - Provides robust web scraping functionality, including rate limiting, caching, and parallel processing.
+  - Gathers and processes web content from multiple sources, enriching the analysis with up-to-date information.
+
+### Architecture Diagram
+
+```mermaid
+graph TD;
+    BA[Business Analyzer] --> FD[Financial Data Retriever];
+    BA --> KA[Keyword Analyzer];
+    BA --> WS[WebScraper];
+    BA --> OA[OpenAI Assistant];
+    FD --> BA;
+    KA --> BA;
+    WS --> BA;
+```
+
+This architecture demonstrates how the Business Analyzer acts as the central hub, integrating financial metrics, keyword insights, and real-time web data to empower comprehensive business analysis and decision-making.
 
 ---
 
