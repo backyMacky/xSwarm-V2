@@ -2313,8 +2313,10 @@ class BusinessAnalyzer:
             agents=agents,
             messages=[{"role": "system", "content": system_context}],
             max_round=max_round,
-            speaker_selection_method="round_robin",  # Use standard round-robin for 0.4.1
-            allow_repeat_speaker=False  # Default behavior in 0.4.1
+            send_introductions=True,
+            speaker_selection_method=wait_for_completion_speaker_selection,  # Use our custom method
+            allow_repeat_speaker=True,  # Allow the same agent to continue if needed
+            max_consecutive_replies=3  # Allow up to 3 consecutive replies from the same agent
         )
         
         # Create the group chat manager with more robust configuration
@@ -2328,27 +2330,34 @@ class BusinessAnalyzer:
         # Enhance token handling and response continuity
         if "config_list" in manager_config and len(manager_config["config_list"]) > 0:
             for config in manager_config["config_list"]:
-                # Basic configuration for 0.4.1
-                config.setdefault("max_tokens", 4000)
+                # Increase token limits for longer responses
+                config.setdefault("max_tokens", 4000)  # Increased from 2000
+                
+                # Increase timeouts to help with stability
                 config.setdefault("request_timeout", 180)
+                
+                # Add parameters to help with response completeness
+                if "extra_body" not in config:
+                    config["extra_body"] = {}
                 
                 # For OpenAI models, we can add specific parameters
                 if config.get("model", "").startswith(("gpt-")):
-                    if "extra_body" not in config:
-                        config["extra_body"] = {}
                     config["extra_body"].update({
-                        "temperature": 0.7,
-                        "max_tokens": 4000
+                        "frequency_penalty": 0.3,  # Reduce repetition
+                        "presence_penalty": 0.2,   # Encourage focus on current topic
+                        "max_tokens": 4000,        # Ensure consistent token limit
+                        "stream": True,            # Enable streaming for better handling of long responses
                     })
                     
-                    # If using GPT-4, adjust token limit
+                    # If using GPT-4, we can use even higher limits
                     if "gpt-4" in config.get("model", ""):
                         config["extra_body"]["max_tokens"] = 6000
         
         manager = autogen.GroupChatManager(
             groupchat=groupchat,
             llm_config=manager_config,
-            is_termination_msg=lambda msg: "FINAL CONCLUSION" in msg.get("content", "").upper()
+            is_termination_msg=lambda msg: "FINAL CONCLUSION" in msg.get("content", "").upper(),
+            max_consecutive_auto_reply=10  # Limit consecutive auto-replies to prevent runaway conversations
         )
         
         return groupchat, manager
