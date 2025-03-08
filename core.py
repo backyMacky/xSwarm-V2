@@ -116,6 +116,8 @@ class Config:
     TEMPERATURE: float = 0.8
     MAX_ROUND: int = 7
     MAX_PRO_RUNS: int = 3
+    MAX_ARTICLES: int = 20
+    SUMMARY_CHAR_LIMIT: int = 1250
 
     # Sensitive credentials (now loaded from the .env file)
     ADMIN_PASSWORD: str = os.getenv('ADMIN_PASSWORD', "Your password here")
@@ -225,6 +227,8 @@ class Config:
         if config and config != '{}'
     })
 
+    MAX_TOKENS: int = 400  # Default value for max tokens
+
     def __post_init__(self):
         """Initialize additional attributes after dataclass initialization"""
         self.settings_cache = {}  # Store settings per IP
@@ -246,6 +250,8 @@ class Config:
                 'INCLUDE_CITATIONS': self.INCLUDE_CITATIONS,
                 'LIBRARIAN_ENABLED': self.LIBRARIAN_ENABLED
             })
+
+        self.MAX_TOKENS = int(os.getenv('MAX_TOKENS', self.MAX_TOKENS))  # Load from .env if available
 
     def get_client_settings(self, client_ip: str) -> Dict:
         """Get settings for specific client IP"""
@@ -320,7 +326,8 @@ class Config:
                 "model": self.MODEL,
                 "api_key": self.OPENAI_API_KEY
             }],
-            "temperature": self.TEMPERATURE
+            "temperature": self.TEMPERATURE,
+            "max_tokens": self.MAX_TOKENS
         }
 
 # Example usage:

@@ -15,9 +15,23 @@ logger = logging.getLogger(__name__)
 
 class LibrarianAgent(autogen.AssistantAgent):
     """
-    Enhanced Librarian Agent that provides research and analysis capabilities through OpenAI.
-    Handles question generation, thread management, and content processing with comprehensive logging.
-    Supports multiple vector database backends including Weaviate and Airweave.
+    LibrarianAgent provides advanced research and analysis capabilities using OpenAI's API and vector databases.
+
+    Attributes:
+        name (str): Identifier for the agent.
+        llm_config (Dict): Configuration for the language model.
+        system_message (str): Base system message for the agent.
+        openai_assistant (Optional[Any]): Instance of OpenAI assistant.
+        assistant_id (str): Identifier for the OpenAI assistant.
+        vector_store_ids (List[str]): Identifiers for vector stores.
+        config (Config): Application configuration object.
+
+    Methods:
+        enable_file_search(): Enables file search capabilities.
+        break_down_brief_to_questions(project_brief): Generates research questions from a project brief.
+        process_message(message): Processes incoming messages and generates responses.
+        search(query, vector_store_type, collection, limit, filter_dict): Searches vector stores.
+        query(question, context, vector_store_type, collection): Queries vector stores using RAG.
     """
     
     def __init__(
@@ -31,16 +45,19 @@ class LibrarianAgent(autogen.AssistantAgent):
         config: Config
     ):
         """
-        Initialize the LibrarianAgent with enhanced configuration management.
-        
+        Initializes the LibrarianAgent with necessary configurations and connections.
+
         Args:
-            name: Identifier for the agent
-            llm_config: Language model configuration dictionary
-            system_message: Base system message for the agent
-            openai_assistant: OpenAI assistant instance
-            assistant_id: OpenAI assistant identifier
-            vector_store_ids: List of vector store identifiers
-            config: Application configuration object
+            name (str): Identifier for the agent.
+            llm_config (Dict): Configuration for the language model.
+            system_message (str): Base system message for the agent.
+            openai_assistant (Optional[Any]): Instance of OpenAI assistant.
+            assistant_id (str): Identifier for the OpenAI assistant.
+            vector_store_ids (List[str]): Identifiers for vector stores.
+            config (Config): Application configuration object.
+
+        Raises:
+            ValueError: If the OpenAI client or assistant verification fails.
         """
         super().__init__(name=name, llm_config=llm_config, system_message=system_message)
         
@@ -123,7 +140,12 @@ class LibrarianAgent(autogen.AssistantAgent):
                 self.logger.error(f"Error registering collection {collection}: {str(e)}")
 
     def enable_file_search(self) -> None:
-        """Enable the file_search tool and attach vector stores to the assistant."""
+        """
+        Enables the file search tool and attaches vector stores to the assistant.
+
+        Raises:
+            Exception: If enabling file search fails.
+        """
         try:
             # Ensure we have the latest vector store IDs
             self._refresh_vector_store_ids()
@@ -169,13 +191,16 @@ class LibrarianAgent(autogen.AssistantAgent):
 
     def break_down_brief_to_questions(self, project_brief: str) -> List[str]:
         """
-        Break down project brief into targeted research questions with comprehensive logging.
-        
+        Breaks down a project brief into targeted research questions.
+
         Args:
-            project_brief: The project brief to analyze
-        
+            project_brief (str): The project brief to analyze.
+
         Returns:
-            List of generated research questions
+            List[str]: Generated research questions.
+
+        Raises:
+            ValueError: If the project brief is empty.
         """
         request_id = datetime.now().strftime('%Y%m%d_%H%M%S')
         self.logger.info(f"\n=== Starting Question Generation [{request_id}] ===")
@@ -209,7 +234,7 @@ class LibrarianAgent(autogen.AssistantAgent):
                 model=self.llm_config["config_list"][0]["model"],
                 messages=[system_prompt, user_prompt],
                 temperature=self.llm_config.get("temperature", 0.6),
-                max_tokens=400
+                max_tokens=self.llm_config.get("max_tokens", 400)
             )
             
             duration = (datetime.now() - start_time).total_seconds()
@@ -256,13 +281,16 @@ class LibrarianAgent(autogen.AssistantAgent):
 
     def process_message(self, message: Dict) -> Dict:
         """
-        Process incoming messages with enhanced context and optional citations.
-        
+        Processes incoming messages and generates responses.
+
         Args:
-            message: Input message dictionary containing content to process
-            
+            message (Dict): Input message containing content to process.
+
         Returns:
-            Processed response dictionary
+            Dict: Processed response.
+
+        Raises:
+            Exception: If message processing fails.
         """
         request_id = ''.join(random.choices(string.ascii_letters + string.digits, k=8))
         start_time = time.time()
@@ -502,17 +530,17 @@ class LibrarianAgent(autogen.AssistantAgent):
     def search(self, query: str, vector_store_type: str = None, collection: str = None, 
               limit: int = 10, filter_dict: Dict[str, Any] = None) -> List[Dict[str, Any]]:
         """
-        Search in vector store with specific configuration.
-        
+        Searches vector stores based on the provided query and parameters.
+
         Args:
-            query: Search query text
-            vector_store_type: Type of vector store to search (e.g., 'weaviate', 'openai')
-            collection: Specific collection/index to search within
-            limit: Maximum number of results to return
-            filter_dict: Optional filter criteria
-            
+            query (str): Search query text.
+            vector_store_type (Optional[str]): Type of vector store to search.
+            collection (Optional[str]): Specific collection to search within.
+            limit (int): Maximum number of results.
+            filter_dict (Optional[Dict[str, Any]]): Filter criteria.
+
         Returns:
-            List[Dict[str, Any]]: Search results with metadata
+            List[Dict[str, Any]]: Search results with metadata.
         """
         self.logger.info(f"Vector store search: {query} in {vector_store_type}/{collection}")
         
@@ -563,16 +591,16 @@ class LibrarianAgent(autogen.AssistantAgent):
     def query(self, question: str, context: str = None, vector_store_type: str = None, 
              collection: str = None) -> Dict[str, Any]:
         """
-        Query the vector store to get answers using RAG approach.
-        
+        Queries vector stores using Retrieval-Augmented Generation (RAG).
+
         Args:
-            question: The question to answer
-            context: Optional additional context
-            vector_store_type: Type of vector store to use
-            collection: Specific collection/index to query
-            
+            question (str): The question to answer.
+            context (Optional[str]): Additional context.
+            vector_store_type (Optional[str]): Type of vector store to use.
+            collection (Optional[str]): Specific collection to query.
+
         Returns:
-            Dict[str, Any]: Answer with sources and confidence
+            Dict[str, Any]: Answer with sources and confidence.
         """
         self.logger.info(f"Vector store query: {question} in {vector_store_type}/{collection}")
         

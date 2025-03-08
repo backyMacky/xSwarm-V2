@@ -2,6 +2,53 @@ from core import *
 import logging
 logger = logging.getLogger(__name__)
 
+"""
+DomainCache Module
+==================
+
+Overview:
+    The DomainCache class provides an enhanced domain-aware caching system with Time-to-Live (TTL) and domain filtering capabilities. It is designed to store and retrieve cached content from web scraping activities while enforcing domain-specific rules (trusted, blocked, or unknown) and implementing rate limiting for unknown domains.
+
+Features:
+    - Domain Categorization: Categorizes domains as trusted, blocked, or unknown based on predefined lists.
+    - Caching with TTL: Each cached entry is associated with a timestamp. A default TTL of 48 hours is enforced.
+    - Access Control: Determines if a URL is allowed to be cached by enforcing domain rules and rate limiting for unknown domains.
+    - Metrics and Reporting: Provides comprehensive metrics on cache usage including the total number of cached URLs, cache size, and per-domain hit/block statistics.
+    - Cleanup: Supports removal of expired cache entries to keep the cache in an optimal state.
+
+Configuration Requirements:
+    The configuration object (config) must include:
+      - SCRAPER_TRUSTED_DOMAINS: list of trusted domains.
+      - SCRAPER_BLOCKED_DOMAINS: list of blocked domains.
+      - SCRAPER_RATE_LIMIT_DELAY: delay (in seconds) for rate limiting unknown domains.
+
+Usage Example:
+    from services.domain_cache import DomainCache
+    from config_module import Config
+
+    config = Config(
+        SCRAPER_TRUSTED_DOMAINS=['example.com', 'trusted.com'],
+        SCRAPER_BLOCKED_DOMAINS=['blocked.com'],
+        SCRAPER_RATE_LIMIT_DELAY=60  # in seconds
+    )
+
+    cache = DomainCache(config)
+    url = "https://www.example.com/data"
+    content = {"data": "sample content"}
+    cache.set(url, content)
+
+    cached_content = cache.get(url)
+    if cached_content:
+        print("Cached content:", cached_content)
+    else:
+        print("No valid cache or cache expired.")
+
+    metrics = cache.get_domain_metrics()
+    print("Cache Metrics:", metrics)
+
+    cache.cleanup()
+"""
+
 class DomainCache:
     """Enhanced domain-aware caching system with TTL and domain filtering."""
     

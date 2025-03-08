@@ -308,6 +308,23 @@ class AgentFactory:
                 
             logger.info(f"Successfully created agent '{name}' version '{agent_def['version']}'")
             
+            # If this is a regular AssistantAgent (not a LibrarianAgent), add the termination function
+            if isinstance(agent, autogen.AssistantAgent) and not isinstance(agent, LibrarianAgent):
+                # Define termination message check function
+                def is_termination_msg(message: Dict) -> bool:
+                    """Check if the message should trigger termination"""
+                    # Add a small delay to allow agents to complete their responses
+                    import time
+                    time.sleep(2)
+                    
+                    # Check if the message contains the termination keyword
+                    if "TERMINATE" in message.get("content", ""):
+                        return True
+                    return False
+                
+                # Set the termination function on the agent
+                agent.is_termination_msg = is_termination_msg
+            
             hash_input = f"{agent_def['name']}_{agent_def['version']}_{system_message}"
             config_hash = hashlib.md5(hash_input.encode()).hexdigest()
         

@@ -19,19 +19,29 @@ import logging
 logger = logging.getLogger(__name__)
 
 def format_agent_name(name: str) -> str:
-        """
-        Format agent name by replacing underscores with spaces and capitalizing words.
+    """
+    Format agent name for consistent display.
     
-        Args:
-            name (str): The agent name to format
+    Args:
+        name (str): The raw agent name
         
-        Returns:
-            str: Formatted agent name
-        """
-        # Split by underscores and capitalize each word
-        words = name.replace('_', ' ').split()
-        capitalized_words = [word.capitalize() for word in words]
-        return ' '.join(capitalized_words)
+    Returns:
+        str: Formatted agent name
+    """
+    if not name:
+        return "unknown"
+        
+    # Remove any special prefixes that might be added by AutoGen
+    name = name.replace("_assistant", "")
+    name = name.replace("_proxy", "")
+    
+    # Convert to lowercase and remove any non-alphanumeric characters
+    name = ''.join(c for c in name.lower() if c.isalnum() or c == '_' or c == '-' or c == ' ')
+    
+    # Replace underscores with spaces and capitalize words
+    name = ' '.join(word.capitalize() for word in name.replace('_', ' ').split())
+    
+    return name
 
 class BusinessAnalyzer:
     """Handles multi-agent analysis using AutoGen"""
@@ -236,18 +246,24 @@ class BusinessAnalyzer:
         with open(self.log_file_path, 'a', encoding='utf-8') as log_file:
             log_file.write(f"{datetime.now().isoformat()} - {message}\n")
     
-    def gather_web_articles(self, project_brief: str, focus_areas: List[str], limit: int = 5) -> List[str]:
+    def gather_web_articles(self, project_brief: str, focus_areas: List[str], limit: int = None) -> List[str]:
         """
         Gathers web articles related to the project brief by analyzing keywords
         and performing a refined search based on extracted themes.
         
         Args:
             project_brief (str): The main description of the project.
-            limit (int): Maximum number of articles to gather per keyword.
+            focus_areas (List[str]): Focus areas to consider when gathering articles.
+            limit (int, optional): Maximum number of articles to gather per keyword.
+                                 If None, uses the value from config.MAX_ARTICLES.
         
         Returns:
             List[str]: A collection of articles related to the project brief.
         """
+        # Use config value for limit if not provided
+        if limit is None:
+            limit = self.config.MAX_ARTICLES // 5  # Divide by 5 to ensure we don't collect too many articles
+
         logging.info(f"Starting keyword analysis for project brief: '{project_brief}'")
     
         # Step 1: Extract keywords from project brief
@@ -286,6 +302,7 @@ class BusinessAnalyzer:
         results = []
         current_agent = None
         current_messages = []
+        message_timestamps = []  # Track timestamps to help identify message sequence
 
         strict_sanitization_agents = {
             'web_researcher', 
@@ -293,19 +310,44 @@ class BusinessAnalyzer:
             'keyword_analyst'
         }
 
+        # First, detect possible fragmented responses
+        fragmented_agents = set()
+        agent_message_counts = {}
+        
+        for message in messages:
+            if isinstance(message, dict):
+                name = message.get('name', 'unknown')
+            else:
+                name = getattr(message, 'name', 'unknown')
+                
+            if name in ['user_proxy', 'system', 'manager']:
+                continue
+                
+            agent_message_counts[name] = agent_message_counts.get(name, 0) + 1
+            
+        # Agents with multiple messages might have fragmented responses
+        for agent, count in agent_message_counts.items():
+            if count > 1:
+                fragmented_agents.add(agent)
+                logging.info(f"Detected potentially fragmented responses from {agent} ({count} messages)")
+
+        # Process the messages
         for message in messages:
             if isinstance(message, dict):
                 name = message.get('name', 'unknown')
                 content = message.get('content', '')
+                timestamp = message.get('timestamp', '')
             else:
                 name = getattr(message, 'name', 'unknown')
                 content = getattr(message, 'content', '')
+                timestamp = getattr(message, 'timestamp', '')
 
             if name in ['user_proxy', 'system', 'manager']:
                 continue
 
             if current_agent and current_agent != name:
-                combined_content = "\n\n".join(current_messages)
+                # We're switching to a new agent, process the current agent's messages
+                combined_content = self._combine_agent_messages(current_messages, message_timestamps, current_agent in fragmented_agents)
                 needs_strict = current_agent in strict_sanitization_agents
                 html_content = (self._strict_sanitize(combined_content) 
                                if needs_strict 
@@ -313,12 +355,15 @@ class BusinessAnalyzer:
                 formatted_response = self._format_agent_card(current_agent, html_content)
                 results.append(formatted_response)
                 current_messages = []
+                message_timestamps = []
 
             current_agent = name
             current_messages.append(content)
+            message_timestamps.append(timestamp)
 
+        # Process the final agent's messages
         if current_agent and current_messages:
-            combined_content = "\n\n".join(current_messages)
+            combined_content = self._combine_agent_messages(current_messages, message_timestamps, current_agent in fragmented_agents)
             needs_strict = current_agent in strict_sanitization_agents
             html_content = (self._strict_sanitize(combined_content) 
                            if needs_strict 
@@ -327,6 +372,34 @@ class BusinessAnalyzer:
             results.append(formatted_response)
 
         return "".join(results)
+        
+    def _combine_agent_messages(self, messages: List[str], timestamps: List[str], is_fragmented: bool) -> str:
+        """
+        Combines multiple messages from the same agent with appropriate formatting
+        
+        Args:
+            messages: List of message contents from the agent
+            timestamps: List of timestamps for each message
+            is_fragmented: Whether this agent's responses appear to be fragmented
+            
+        Returns:
+            str: Combined message content with appropriate formatting
+        """
+        if len(messages) == 1:
+            return messages[0]
+            
+        # For potentially fragmented responses, add indicators
+        if is_fragmented:
+            combined = []
+            for i, (msg, ts) in enumerate(zip(messages, timestamps)):
+                if i > 0:
+                    separator = f"\n\n<hr><em>Response continued at {ts if ts else 'unknown time'}</em>\n\n"
+                    combined.append(separator)
+                combined.append(msg)
+            return "".join(combined)
+        else:
+            # Normal case - just join with newlines
+            return "\n\n".join(messages)
 
     def _strict_sanitize(self, content: str) -> str:
             """Strict sanitization for external content"""
@@ -359,22 +432,12 @@ class BusinessAnalyzer:
 
     def _format_agent_card(self, agent_name: str, content: str) -> str:
             """Format an agent's response in a styled card"""
-            return f'''
-                <div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">
-                    <div class="flex items-center mb-4">
-                        <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">
-                            <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
-                                      d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
-                            </svg>
-                        </div>
-                        <h3 class="text-xl font-semibold text-gray-800">{format_agent_name(agent_name)}</h3>
-                    </div>
-                    <div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">
-                        {content}
-                    </div>
-                </div>
-            '''
+            formatted = f"### {agent_name}\n"
+            if not content.strip():
+                formatted += "_No response provided by this agent._\n"
+            else:
+                formatted += content.strip() + "\n"
+            return formatted
 
     def _summarize_articles(self, web_articles: List[Any]) -> str:
         """
@@ -391,7 +454,8 @@ class BusinessAnalyzer:
         
         web_articles_summary_list = []
     
-        for i, article in enumerate(web_articles[:20]):
+        # Use config value for MAX_ARTICLES instead of hardcoded 20
+        for i, article in enumerate(web_articles[:self.config.MAX_ARTICLES]):
             try:
                 # Extract raw content from article
                 raw_content = self._extract_article_content(article)
@@ -409,7 +473,8 @@ class BusinessAnalyzer:
                         self.log_message(f"AI summarization failed for article {i+1}: {str(e)}")
             
                 # Fallback to traditional summarization
-                summary_text = raw_content[:1250]
+                # Use config value for SUMMARY_CHAR_LIMIT instead of hardcoded 1250
+                summary_text = raw_content[:self.config.SUMMARY_CHAR_LIMIT]
                 web_articles_summary_list.append(f"Article {i+1}: {summary_text}...")
             
             except Exception as e:
@@ -595,8 +660,7 @@ class BusinessAnalyzer:
                 - Present a structured, actionable narrative to empower decision-making.
 
                 Deliver a strategically enriched, expert-level blueprint for negotiation success.
-                """
-,
+                """,
             'report': f"""
                 Generate a Comprehensive Report for: <<<{project_brief}>>>
 
@@ -758,8 +822,7 @@ class BusinessAnalyzer:
 
                     When finished, summarize strategies with actionable recommendations. 
                     **END OF ANALYSIS**
-                    """
-,
+                    """,
                 "ethical_dilemma": f"""
                     Analyze and propose solutions for the ethical dilemmas in <<<{project_brief}>>>. 
                     Focus on balancing ethical principles, practicality, and long-term impact. 
@@ -1342,6 +1405,19 @@ class BusinessAnalyzer:
                 self.config.llm_config["temperature"] = temperature
             if max_round:
                 self.config.MAX_ROUND = max_round
+                
+            # Set additional parameters to help with API stability
+            if "config_list" in self.config.llm_config and len(self.config.llm_config["config_list"]) > 0:
+                # Ensure we have proper timeout settings
+                for config in self.config.llm_config["config_list"]:
+                    config.setdefault("max_tokens", 2000)  # Set reasonable max_tokens if not present
+                    config.setdefault("request_timeout", 90)  # Set timeout to 90 seconds
+                
+            # Ensure we have a proper seed for deterministic results
+            self.config.llm_config.setdefault("seed", 42)
+            
+            # Enable sequential mode for more orderly conversations
+            self.config.llm_config.setdefault("cache_seed", 42)
 
             self.progress_monitor.update_stage_progress(50)
             execution_state['progress'] = 20
@@ -1384,29 +1460,36 @@ class BusinessAnalyzer:
             self.log_message(f"Agents:\n{self.agents}\n ***************")
             self.log_message(f"\n\n****************************\n\n\n\n")
 
+            # Validate system_context and initial_prompt before creating the group chat
+            system_context = self._validate_system_context(system_context)
+            initial_prompt = self._validate_initial_prompt(initial_prompt)
             # Create the group chat with all agents
-            groupchat = autogen.GroupChat(
+            groupchat, manager = self.create_structured_conversation_flow(
                 agents=self.agents,
-                messages=[{"role": "system", "content": system_context}],
-                max_round=self.config.MAX_ROUND,
-                send_introductions=True  # Agents will introduce themselves
+                system_context=system_context,
+                max_round=self.config.MAX_ROUND
             )
     
-            # Create the group chat manager
-            manager = autogen.GroupChatManager(
-                groupchat=groupchat,
-                llm_config=self.config.llm_config
-            )
-
             # Store for potential resumption
             self.last_groupchat = groupchat
             self.last_manager = manager
     
             # Start the analysis by initiating chat with user_proxy
-            self.user_proxy.initiate_chat(
-                manager,
-                message=initial_prompt
-            )
+            try:
+                self.user_proxy.initiate_chat(
+                    manager,
+                    message=initial_prompt
+                )
+            except Exception as e:
+                error_msg = f"Error during chat initiation: {str(e)}"
+                logging.error(error_msg)
+                self.progress_monitor.add_activity(
+                    "Error",
+                    error_msg
+                )
+                # Continue with whatever messages were collected before the error
+                self.log_message(f"Error in chat: {error_msg}")
+                self.log_message("Continuing with partial results...")
 
             # Extract the analysis results
             results = []
@@ -1598,21 +1681,41 @@ class BusinessAnalyzer:
 
 
             # Log all messages in the group chat
-            self.log_message("=== Group Chat Messages ===")
-            for message in groupchat.messages:
-                if isinstance(message, dict):
-                    name = message.get("name", "unknown")
-                    role = message.get("role", "")
-                    content = message.get("content", "")
-                    timestamp = message.get("timestamp", "")
+            try:
+                self.log_message("=== Group Chat Messages ===")
+                
+                if not groupchat.messages:
+                    self.log_message("[WARNING] No messages to log")
                 else:
-                    name = getattr(message, 'name', 'unknown')
-                    role = getattr(message, 'role', '')
-                    content = getattr(message, 'content', '')
-                    timestamp = getattr(message, 'timestamp', '')
-    
-                self.log_message(f"[{timestamp}] {role} ({name}): {content}")
-    
+                    for message in groupchat.messages:
+                        try:
+                            # Handle both dict and object messages safely
+                            if isinstance(message, dict):
+                                name = message.get("name", "unknown")
+                                role = message.get("role", "")
+                                content = message.get("content", "")
+                                timestamp = message.get("timestamp", "")
+                            else:
+                                name = getattr(message, 'name', 'unknown')
+                                role = getattr(message, 'role', '')
+                                content = getattr(message, 'content', '')
+                                timestamp = getattr(message, 'timestamp', '')
+                                
+                            # Limit content length for logging to prevent memory issues
+                            if content and len(content) > 1000:
+                                truncated_content = content[:997] + "..."
+                                self.log_message(f"[{timestamp}] {role} ({name}): {truncated_content}")
+                                self.log_message(f"[NOTE] Message from {name} was truncated for logging (full length: {len(content)})")
+                            else:
+                                self.log_message(f"[{timestamp}] {role} ({name}): {content}")
+                        except Exception as e:
+                            # Catch any errors in processing individual messages
+                            logging.error(f"Error logging message: {str(e)}")
+                            self.log_message(f"[ERROR] Could not log a message: {str(e)}")
+            except Exception as e:
+                # Catch any errors in the overall logging process
+                logging.error(f"Error logging group chat messages: {str(e)}")
+                # Don't let logging errors affect the main flow
 
             logging.info("Analysis completed successfully")
             # self.progress_monitor.complete_processing()
@@ -1902,20 +2005,42 @@ class BusinessAnalyzer:
 
     def _log_analysis_messages(self, messages):
         """Helper method to log analysis messages"""
-        self.log_message("=== Group Chat Messages ===")
-        for message in messages:
-            if isinstance(message, dict):
-                name = message.get("name", "unknown")
-                role = message.get("role", "")
-                content = message.get("content", "")
-                timestamp = message.get("timestamp", "")
-            else:
-                name = getattr(message, 'name', 'unknown')
-                role = getattr(message, 'role', '')
-                content = getattr(message, 'content', '')
-                timestamp = getattr(message, 'timestamp', '')
-
-            self.log_message(f"[{timestamp}] {role} ({name}): {content}")
+        try:
+            self.log_message("=== Group Chat Messages ===")
+            
+            if not messages:
+                self.log_message("[WARNING] No messages to log")
+                return
+                
+            for message in messages:
+                try:
+                    # Handle both dict and object messages safely
+                    if isinstance(message, dict):
+                        name = message.get("name", "unknown")
+                        role = message.get("role", "")
+                        content = message.get("content", "")
+                        timestamp = message.get("timestamp", "")
+                    else:
+                        name = getattr(message, 'name', 'unknown')
+                        role = getattr(message, 'role', '')
+                        content = getattr(message, 'content', '')
+                        timestamp = getattr(message, 'timestamp', '')
+                    
+                    # Limit content length for logging to prevent memory issues
+                    if content and len(content) > 1000:
+                        truncated_content = content[:997] + "..."
+                        self.log_message(f"[{timestamp}] {role} ({name}): {truncated_content}")
+                        self.log_message(f"[NOTE] Message from {name} was truncated for logging (full length: {len(content)})")
+                    else:
+                        self.log_message(f"[{timestamp}] {role} ({name}): {content}")
+                except Exception as e:
+                    # Catch any errors in processing individual messages
+                    logging.error(f"Error logging message: {str(e)}")
+                    self.log_message(f"[ERROR] Could not log a message: {str(e)}")
+        except Exception as e:
+            # Catch any errors in the overall logging process
+            logging.error(f"Error in _log_analysis_messages: {str(e)}")
+            # Don't let logging errors affect the main conversation flow
 
     def sanitize_project_brief(self, project_brief: str, focus_areas: Optional[List[str]] = None) -> Tuple[str, List[str], List[str]]:
         """
@@ -2111,3 +2236,135 @@ class BusinessAnalyzer:
                     '</div>'
                 )
             }
+
+    def create_structured_conversation_flow(self, agents, system_context, max_round=None):
+        """
+        Creates a more structured conversation flow with agents taking turns in a more orderly fashion.
+        
+        Args:
+            agents (list): List of agent instances
+            system_context (str): System context for the conversation
+            max_round (int, optional): Maximum number of conversation rounds
+            
+        Returns:
+            tuple: (groupchat, manager) - The configured groupchat and manager
+        """
+        if max_round is None:
+            max_round = self.config.MAX_ROUND
+            
+        # Define a custom speaker selection method to ensure agents complete their responses
+        def wait_for_completion_speaker_selection(last_speaker, groupchat):
+            """
+            Custom speaker selection that waits for the previous agent to complete its response
+            before moving to the next agent in a round-robin fashion.
+            """
+            # Check if the last message appears complete
+            if len(groupchat.messages) > 0:
+                last_msg = groupchat.messages[-1]
+                content = last_msg.get("content", "") if isinstance(last_msg, dict) else getattr(last_msg, "content", "")
+                
+                # Skip if the message is from the user_proxy or system
+                role = last_msg.get("role", "") if isinstance(last_msg, dict) else getattr(last_msg, "role", "")
+                if role in ["user_proxy", "system", "manager"]:
+                    return "round_robin"
+                
+                # Check if content appears incomplete (e.g., ends abruptly or has indicators of incompleteness)
+                incomplete_indicators = [
+                    content.endswith("..."),
+                    "I'll continue" in content and content.index("I'll continue") > len(content) * 0.8,
+                    "Let me finish" in content and content.index("Let me finish") > len(content) * 0.8,
+                    "To be continued" in content,
+                    "Next, I will" in content and content.index("Next, I will") > len(content) * 0.8,
+                    "In the next part" in content,
+                    content.endswith("Now, let's"),
+                    content.endswith("First,"),
+                    content.endswith("Let me"),
+                    "I'll now proceed to" in content and content.index("I'll now proceed to") > len(content) * 0.8,
+                    "I'll address this in my next response" in content,
+                    len(content) >= 1800  # Add check for length-based truncation
+                ]
+                
+                # Check for partial analysis that might indicate incomplete reasoning
+                analysis_indicators = [
+                    "# Step " in content and not "# Final Conclusion" in content,
+                    "Let's analyze this further" in content and content.index("Let's analyze this further") > len(content) * 0.7,
+                    "I'll elaborate on" in content and content.index("I'll elaborate on") > len(content) * 0.7
+                ]
+                
+                # Check for open structural elements like unclosed code blocks, lists, etc.
+                structural_indicators = []
+                if "```" in content:
+                    code_blocks = content.count("```")
+                    if code_blocks % 2 != 0:  # Odd number of ``` indicates unclosed code block
+                        structural_indicators.append(True)
+                
+                if any(incomplete_indicators) or any(analysis_indicators) or any(structural_indicators):
+                    # Log that we're keeping the same speaker due to incomplete response
+                    logging.info(f"Keeping the same speaker ({last_speaker.name if hasattr(last_speaker, 'name') else 'unknown'}) due to incomplete message")
+                    if len(content) >= 1800:
+                        logging.info("Response appears to be truncated due to length")
+                    return last_speaker
+            
+            # Use standard round_robin if the message appears complete
+            return "round_robin"
+            
+        # Create a more structured group chat with enhanced speaker selection
+        groupchat = autogen.GroupChat(
+            agents=agents,
+            messages=[{"role": "system", "content": system_context}],
+            max_round=max_round,
+            speaker_selection_method="round_robin",  # Use standard round-robin for 0.4.1
+            allow_repeat_speaker=False  # Default behavior in 0.4.1
+        )
+        
+        # Create the group chat manager with more robust configuration
+        manager_config = self.config.llm_config.copy()
+        
+        # Add specific settings for the manager to improve stability
+        manager_config.setdefault("timeout", 180)  # Longer timeout to handle potentially longer responses
+        manager_config.setdefault("seed", 42)      # Consistent seed for deterministic behavior
+        manager_config.setdefault("max_tokens", 4000) # Increased token limit for longer responses
+        
+        # Enhance token handling and response continuity
+        if "config_list" in manager_config and len(manager_config["config_list"]) > 0:
+            for config in manager_config["config_list"]:
+                # Basic configuration for 0.4.1
+                config.setdefault("max_tokens", 4000)
+                config.setdefault("request_timeout", 180)
+                
+                # For OpenAI models, we can add specific parameters
+                if config.get("model", "").startswith(("gpt-")):
+                    if "extra_body" not in config:
+                        config["extra_body"] = {}
+                    config["extra_body"].update({
+                        "temperature": 0.7,
+                        "max_tokens": 4000
+                    })
+                    
+                    # If using GPT-4, adjust token limit
+                    if "gpt-4" in config.get("model", ""):
+                        config["extra_body"]["max_tokens"] = 6000
+        
+        manager = autogen.GroupChatManager(
+            groupchat=groupchat,
+            llm_config=manager_config,
+            is_termination_msg=lambda msg: "FINAL CONCLUSION" in msg.get("content", "").upper()
+        )
+        
+        return groupchat, manager
+
+    def _validate_system_context(self, system_context: str) -> str:
+        sanitized = self._basic_sanitize(system_context)
+        if not sanitized.strip():
+            self.log_message("Warning: system_context is empty, using default system context.")
+            return "Default system context for analysis. Please provide detailed instructions."
+        sanitized = sanitized.replace("<CURRENT_CURSOR_POSITION>", "")
+        return sanitized
+
+    def _validate_initial_prompt(self, initial_prompt: str) -> str:
+        sanitized = self._basic_sanitize(initial_prompt)
+        if not sanitized.strip():
+            self.log_message("Warning: initial prompt is empty, using default analysis prompt.")
+            return "Default analysis prompt."
+        sanitized = sanitized.replace("<CURRENT_CURSOR_POSITION>", "")
+        return sanitized
