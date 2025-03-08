@@ -20,6 +20,9 @@ from services.prompt_manager import PromptManager, PromptConfig
 
 import threading  # Add this import
 import logging
+import os
+import json
+import uuid
 logger = logging.getLogger(__name__)
 
 def format_agent_name(name: str) -> str:
@@ -63,7 +66,7 @@ class BusinessAnalyzer:
         prompt_config = PromptConfig(
             max_length=20000,  # Default to 20000 characters (below 30000 limit)
             max_tokens=7000,   # Reasonable token limit for most models
-            model_name=config.CHAT_MODEL or "gpt-4",  # Use configured model or default
+            model_name=config.MODEL or "gpt-4o",  # Use configured model or default
             truncation_strategy="smart",
             enable_summarization=True
         )
@@ -91,6 +94,11 @@ class BusinessAnalyzer:
         # Store the last group chat and manager for potential resumption
         self.last_groupchat = None
         self.last_manager = None
+        self.last_seed = None
+        
+        # Ensure storage directory exists
+        self.storage_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "storage", "conversations")
+        os.makedirs(self.storage_dir, exist_ok=True)
 
         # C-Suite summary files
         self.marker_to_file_id = {}
@@ -1091,13 +1099,15 @@ class BusinessAnalyzer:
         It starts with expert insights to enrich the depth of the allocated task (extra contextual background).
     
         ## Financial Data:
+        <financial_data>
         {financial_context}
+        </financial_data>
 
         ## Market News Analysis:
+        <market_news>
         {news_context} 
+        </market_news>
         
-        ## Keywords: {', '.join(keywords)}
-        ## Top Themes: {', '.join(f"{word}: {count}" for word, count in intent_analysis['top_themes'])}
         ## Focus Areas: {', '.join(focus_areas)}
 
         ## Instructions for Agents:
@@ -1117,16 +1127,16 @@ class BusinessAnalyzer:
         It starts with expert insights to enrich the depth of the allocated task (extra contextual background).
     
         ## Expert Insights: 
-        {expert_advice}
+        <expert_advice>{expert_advice}</expert_advice>
     
         ## Web Articles Summary:
-        {web_articles_summary}
+        <web_articles_summary>{web_articles_summary}</web_articles_summary>
 
         ## Financial Data:
-        {financial_context}
+        <financial_data>{financial_context}</financial_data>
 
         ## Market News Analysis:
-        {news_context}  
+        <market_news>{news_context}</market_news>  
         """
         
         # Use PromptManager to ensure prompts stay within limits
@@ -1154,9 +1164,24 @@ class BusinessAnalyzer:
         }
     
     def save_user_settings(config: Config):
-        """Updated Config class to handle user settings"""
-
-        # Add the JavaScript to handle settings
+        """
+        Returns the JavaScript code that manages the client-side user settings functionality.
+        
+        This function provides a JavaScript snippet that:
+          - Saves user settings by sending a POST request to the '/api/settings' endpoint.
+          - Loads user settings with a GET request from the '/api/settings' endpoint.
+          - Displays appropriate notifications based on the success or failure of these requests.
+        
+        IMPORTANT: The '/api/settings' endpoint is hard-coded and must not be modified.
+        
+        Args:
+            config (Config): Configuration object (required for interface consistency, though not directly used).
+        
+        Returns:
+            str: A string containing the JavaScript code for handling user settings.
+        """
+        
+        # Define the JavaScript code for handling user settings
         settings_js = """
             function saveSettings() {
                 const settings = {
@@ -1168,6 +1193,7 @@ class BusinessAnalyzer:
                     includeCitations: document.getElementById('includeCitations').checked
                 };
 
+                // Use the '/api/settings' endpoint to save settings (DO NOT change this endpoint)
                 fetch('/api/settings', {
                     method: 'POST',
                     headers: {
@@ -1190,13 +1216,14 @@ class BusinessAnalyzer:
             }
 
             function loadSettings() {
+                // Retrieve settings using the '/api/settings' endpoint (DO NOT change this endpoint)
                 fetch('/api/settings')
                 .then(response => response.json())
                 .then(data => {
                     if (data.status === 'success') {
                         const settings = data.settings;
                     
-                        // Update form elements with saved settings
+                        // Update form elements with the retrieved settings
                         document.querySelector('select[name="model"]').value = settings.model;
                         document.querySelector('input[name="temperature"]').value = settings.temperature;
                         updateTemperatureValue(settings.temperature);
@@ -1225,7 +1252,7 @@ class BusinessAnalyzer:
                 }, 3000);
             }
 
-            // Load settings when page loads
+            // Automatically load settings once the page content is fully loaded.
             document.addEventListener('DOMContentLoaded', loadSettings);
         """
 
@@ -1365,67 +1392,8 @@ class BusinessAnalyzer:
             self.log_message(f"ERROR: {error_msg}")
             logging.error(error_msg)
             return self._basic_sanitize(
-                f'<div class="text-red-600 bg-red-50 p-4 rounded-lg">{error_msg}</div>'
+                f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">{error_msg}</div>'
             )
-
-
-    def provide_feedback(self, feedback: str) -> str:
-                """
-                Allows users to provide feedback and continue the conversation.
-        
-                Args:
-                    feedback (str): User's feedback or additional context
-            
-                Returns:
-                    str: HTML-formatted response from the agents
-                """
-                if not self.last_groupchat or not self.last_manager:
-                    return '<div class="error-message bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-yellow-700">No active analysis session to provide feedback to.</div>'
-
-                try:
-                    # Log the feedback
-                    self.log_message(f"User Feedback Received: {feedback}")
-            
-                    # Resume the conversation with feedback
-                    self.user_proxy.send(
-                        message=f"User provided additional feedback: {feedback}\nPlease analyze this new information and update your insights accordingly.",
-                        recipient=self.last_manager
-                    )
-            
-                    # Extract and format new responses
-                    new_messages = []
-                    for msg in self.last_groupchat.messages:
-                        if isinstance(msg, dict):
-                            content = msg.get('content', '')
-                            name = format_agent_name(msg.get('name', 'unknown'))
-                        else:
-                            content = getattr(msg, 'content', '')
-                            name = format_agent_name(getattr(msg, 'name', 'unknown'))
-                
-                        if content and name != 'user_proxy':
-                            html_content = markdown_to_html(content)
-                            new_messages.append(f'''
-                                <div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">
-                                    <div class="flex items-center mb-4">
-                                        <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">
-                                            <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
-                                            </svg>
-                                        </div>
-                                        <h3 class="text-xl font-semibold text-gray-800">{name}</h3>
-                                    </div>
-                                    <div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">
-                                        {html_content}
-                                    </div>
-                                </div>
-                            ''')
-            
-                    return ''.join(new_messages)
-
-                except Exception as e:
-                    error_message = f"Error processing feedback: {str(e)}"
-                    logging.error(error_message)
-                    return f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">{error_message}</div>'
 
     def run_analysis(self, project_brief: str, focus_areas: Optional[List[str]] = None, mode: str = 'project', 
                      model: str = None, temperature: float = None, max_round: int = None) -> Union[str, Dict]:
@@ -1561,6 +1529,7 @@ class BusinessAnalyzer:
             # Store for potential resumption
             self.last_groupchat = groupchat
             self.last_manager = manager
+            self.last_seed = self.config.llm_config.get("seed", 42)  # Store the seed
     
             # Start the analysis by initiating chat with user_proxy
             try:
@@ -1804,6 +1773,35 @@ class BusinessAnalyzer:
 
             logging.info("Analysis completed successfully")
             # self.progress_monitor.complete_processing()
+
+            # Generate a unique seed for this conversation
+            conversation_seed = self.generate_conversation_seed()
+            self.config.llm_config["seed"] = conversation_seed
+            self.last_seed = conversation_seed
+            
+            # Create a persistent conversation record with unique URL
+            conversation_id, share_url = self.create_conversation_record(
+                project_brief=project_brief,
+                focus_areas=focus_areas,
+                mode=mode,
+                model=model
+            )
+            
+            # Add the permalink to the results
+            permalink_html = f"""
+            <div class="bg-blue-50 p-4 rounded-lg mb-6">
+                <p class="font-medium text-blue-700">You can continue this conversation later using this link:</p>
+                <a href="{share_url}" class="text-blue-800 underline block mt-2 break-all">{share_url}</a>
+                <p class="text-sm text-blue-600 mt-2">This conversation allows up to 3 feedback rounds.</p>
+            </div>
+            """
+            
+            if isinstance(results, str):
+                results = permalink_html + results
+            elif isinstance(results, dict):
+                results["permalink"] = share_url
+                results["conversation_id"] = conversation_id
+            
             return self._basic_sanitize(final_result)
 
         except Exception as e:
@@ -2491,3 +2489,360 @@ class BusinessAnalyzer:
             return "Default analysis prompt."
         sanitized = sanitized.replace("<CURRENT_CURSOR_POSITION>", "")
         return sanitized
+
+    def generate_conversation_seed(self):
+        """
+        Generates a highly unique seed for conversation determinism
+        with practically unlimited scaling potential.
+        """
+        import uuid
+        import hashlib
+        import time
+        
+        # Combine multiple sources of uniqueness
+        unique_components = [
+            str(uuid.uuid4()),            # Globally unique identifier
+            str(time.time_ns()),          # Nanosecond timestamp
+            str(id(self))                  # Object identity
+        ]
+        
+        # Create a combined string and hash it
+        combined = "_".join(unique_components)
+        hash_object = hashlib.sha256(combined.encode())
+        
+        # Convert to integer suitable for LLM seed parameter
+        # Use only 31 bits to stay within typical integer limits
+        return int(hash_object.hexdigest(), 16) % (2**31-1)
+    
+    def create_conversation_record(self, project_brief, focus_areas, mode, model=None):
+        """Create a persistent record of a conversation with a unique URL
+        
+        Args:
+            project_brief (str): The project brief text
+            focus_areas (list): List of focus areas
+            mode (str): Analysis mode
+            model (str, optional): The model used for analysis
+            
+        Returns:
+            tuple: (conversation_id, share_url) - Unique ID and shareable URL
+        """
+        # Generate unique conversation ID
+        conversation_id = str(uuid.uuid4())
+        
+        # Initialize the record
+        conversation_record = {
+            "id": conversation_id,
+            "created_at": datetime.now().isoformat(),
+            "project_brief": project_brief,
+            "focus_areas": focus_areas,
+            "mode": mode,
+            "model": model,
+            "seed": self.last_seed,
+            "feedback_count": 0,
+            "max_feedback_rounds": 3,
+            "agent_limitations": {
+                "librarian_disabled": False
+            },
+            # Store agent names for informational purposes
+            "metadata": {
+                "agent_names": [agent.name for agent in self.agents if hasattr(agent, 'name')]
+            }
+        }
+        
+        # Store in database/file system
+        self._save_conversation_record(conversation_id, conversation_record)
+        
+        # Generate shareable URL
+        share_url = f"/conversation/{conversation_id}"
+        
+        return conversation_id, share_url
+    
+    def _save_conversation_record(self, conversation_id, record):
+        """Save conversation record to persistent storage
+        
+        Args:
+            conversation_id (str): Unique conversation ID
+            record (dict): Conversation record to save
+            
+        Note:
+            Currently uses file-based storage. Will be updated to use PostgreSQL.
+        """
+        # File-based storage implementation
+        file_path = os.path.join(self.storage_dir, f"{conversation_id}.json")
+        with open(file_path, 'w') as f:
+            json.dump(record, f, indent=2)
+            
+        self.log_message(f"Saved conversation record: {conversation_id}")
+        
+        # PostgreSQL implementation to be added later
+        # Format for future implementation:
+        """
+        # SQL = '''
+        #     INSERT INTO conversations 
+        #     (id, created_at, project_brief, focus_areas, mode, seed, feedback_count, 
+        #     max_feedback_rounds, agent_limitations, metadata)
+        #     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        # '''
+        # with conn.cursor() as cur:
+        #     cur.execute(SQL, (
+        #         conversation_id, 
+        #         record["created_at"],
+        #         record["project_brief"],
+        #         json.dumps(record["focus_areas"]),
+        #         record["mode"],
+        #         record["seed"],
+        #         record["feedback_count"],
+        #         record["max_feedback_rounds"],
+        #         json.dumps(record["agent_limitations"]),
+        #         json.dumps(record["metadata"])
+        #     ))
+        # conn.commit()
+        """
+
+    def _load_conversation_record(self, conversation_id):
+        """Load conversation record from persistent storage
+        
+        Args:
+            conversation_id (str): Unique conversation ID
+            
+        Returns:
+            dict: Conversation record or None if not found
+            
+        Note:
+            Currently uses file-based storage. Will be updated to use PostgreSQL.
+        """
+        file_path = os.path.join(self.storage_dir, f"{conversation_id}.json")
+        
+        if not os.path.exists(file_path):
+            self.log_message(f"Conversation record not found: {conversation_id}")
+            return None
+            
+        try:
+            with open(file_path, 'r') as f:
+                record = json.load(f)
+            
+            self.log_message(f"Loaded conversation record: {conversation_id}")
+            return record
+        except Exception as e:
+            self.log_message(f"Error loading conversation record: {str(e)}")
+            return None
+            
+        # PostgreSQL implementation to be added later
+        # Format for future implementation:
+        """
+        # SQL = '''
+        #     SELECT id, created_at, project_brief, focus_areas, mode, seed, 
+        #     feedback_count, max_feedback_rounds, agent_limitations, metadata
+        #     FROM conversations
+        #     WHERE id = %s
+        # '''
+        # with conn.cursor() as cur:
+        #     cur.execute(SQL, (conversation_id,))
+        #     row = cur.fetchone()
+        #     
+        # if not row:
+        #     return None
+        #     
+        # return {
+        #     "id": row[0],
+        #     "created_at": row[1],
+        #     "project_brief": row[2],
+        #     "focus_areas": json.loads(row[3]),
+        #     "mode": row[4],
+        #     "seed": row[5],
+        #     "feedback_count": row[6],
+        #     "max_feedback_rounds": row[7],
+        #     "agent_limitations": json.loads(row[8]),
+        #     "metadata": json.loads(row[9])
+        # }
+        """
+
+    def _disable_librarian_agent(self):
+        """Disable the librarian agent in the current session
+        
+        This prevents the Librarian agent from making expensive API calls
+        or performing web research after the initial analysis.
+        """
+        for i, agent in enumerate(self.agents):
+            if hasattr(agent, 'name') and 'librarian' in agent.name.lower():
+                self.log_message(f"Disabling Librarian agent capabilities")
+                
+                # Replace with a disabled proxy
+                self.agents[i] = self._create_disabled_agent_proxy(agent)
+                
+                # If it's in the groupchat, update there too
+                if self.last_groupchat and hasattr(self.last_groupchat, 'agents'):
+                    for j, gc_agent in enumerate(self.last_groupchat.agents):
+                        if hasattr(gc_agent, 'name') and 'librarian' in gc_agent.name.lower():
+                            self.last_groupchat.agents[j] = self.agents[i]
+                            break
+                
+                break
+            
+    def _create_disabled_agent_proxy(self, original_agent):
+        """Create a proxy that limits an agent's capabilities
+        
+        Args:
+            original_agent: The agent to limit
+            
+        Returns:
+            object: A proxy object that mimics the agent but with limited functionality
+        """
+        # Extract the name from the original agent
+        original_name = getattr(original_agent, 'name', 'Unknown')
+        
+        class DisabledAgentProxy:
+            def __init__(self, name):
+                self.name = f"{name} (Limited)"
+                self.system_message = getattr(original_agent, 'system_message', '')
+                
+            def send(self, message, recipient):
+                content = "This agent's research capabilities have been limited after initial analysis."
+                return {"name": self.name, "content": content}
+                
+            def receive(self, message, sender):
+                content = "I can provide insights based on initial research only."
+                return {"name": self.name, "content": content}
+                
+            # Copy any other necessary methods/properties to maintain compatibility
+            def __getattr__(self, name):
+                if name not in ['send', 'receive', 'name', 'system_message']:
+                    return getattr(original_agent, name, None)
+                return super().__getattr__(name)
+                
+        return DisabledAgentProxy(original_name)
+    
+    def resume_conversation(self, conversation_id):
+        """Resume a previous conversation
+        
+        Args:
+            conversation_id (str): The ID of the conversation to resume
+            
+        Returns:
+            tuple: (success, result) where result is either an error message or conversation data
+        """
+        record = self._load_conversation_record(conversation_id)
+        if not record:
+            return False, "Conversation not found"
+            
+        # Set seed from the record to maintain conversation consistency
+        self.config.llm_config["seed"] = record["seed"]
+        self.last_seed = record["seed"]
+        
+        # Apply agent limitations based on the record
+        if record["agent_limitations"]["librarian_disabled"]:
+            self._disable_librarian_agent()
+            
+        # Prepare limitations information for UI
+        limitations = []
+        if record["feedback_count"] >= record["max_feedback_rounds"]:
+            limitations.append("Maximum feedback rounds reached")
+        
+        if record["agent_limitations"]["librarian_disabled"]:
+            limitations.append("Research agent has limited capabilities")
+            
+        return True, {
+            "conversation": record,
+            "limitations": limitations,
+            "remaining_feedback": max(0, record["max_feedback_rounds"] - record["feedback_count"])
+        }
+
+    def provide_feedback(self, feedback: str, conversation_id: str = None) -> str:
+        """
+        Allows users to provide feedback and continue the conversation with limitations.
+        
+        Args:
+            feedback (str): User's feedback or additional context
+            conversation_id (str, optional): Conversation ID for resuming a previous conversation
+            
+        Returns:
+            str: HTML-formatted response from the agents
+        """
+        # If conversation_id is provided, load that conversation
+        if conversation_id:
+            record = self._load_conversation_record(conversation_id)
+            if not record:
+                return '<div class="error-message bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-yellow-700">Conversation not found.</div>'
+                
+            # Check if feedback limit reached
+            if record["feedback_count"] >= record["max_feedback_rounds"]:
+                return '<div class="warning-message bg-orange-50 border border-orange-200 rounded-lg p-4 text-orange-700">Maximum feedback rounds reached for this conversation.</div>'
+                
+            # Increment feedback count and save
+            record["feedback_count"] += 1
+            self._save_conversation_record(conversation_id, record)
+            
+            # Set seed from the record
+            self.config.llm_config["seed"] = record["seed"]
+            self.last_seed = record["seed"]
+            
+            # Apply agent limitations
+            if record["agent_limitations"]["librarian_disabled"]:
+                self._disable_librarian_agent()
+        
+        # Check if we have an active conversation
+        if not self.last_groupchat or not self.last_manager:
+            return '<div class="error-message bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-yellow-700">No active analysis session to provide feedback to.</div>'
+
+        try:
+            # Log the feedback
+            self.log_message(f"User Feedback Received: {feedback}")
+            
+            # Resume the conversation with feedback
+            self.user_proxy.send(
+                message=f"User provided additional feedback: {feedback}\nPlease analyze this new information and update your insights accordingly.",
+                recipient=self.last_manager
+            )
+            
+            # Disable librarian agent after first feedback round if needed
+            if conversation_id:
+                record = self._load_conversation_record(conversation_id)
+                if record["feedback_count"] >= 1 and not record["agent_limitations"]["librarian_disabled"]:
+                    record["agent_limitations"]["librarian_disabled"] = True
+                    self._save_conversation_record(conversation_id, record)
+                    self._disable_librarian_agent()
+            
+            # Extract and format new responses
+            new_messages = []
+            for msg in self.last_groupchat.messages:
+                if isinstance(msg, dict):
+                    content = msg.get('content', '')
+                    name = format_agent_name(msg.get('name', 'unknown'))
+                else:
+                    content = getattr(msg, 'content', '')
+                    name = format_agent_name(getattr(msg, 'name', 'unknown'))
+            
+                if content and name != 'user_proxy':
+                    html_content = markdown_to_html(content)
+                    new_messages.append(f'''
+                        <div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">
+                            <div class="flex items-center mb-4">
+                                <div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">
+                                    <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                                    </svg>
+                                </div>
+                                <h3 class="text-xl font-semibold text-gray-800">{name}</h3>
+                            </div>
+                            <div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">
+                                {html_content}
+                            </div>
+                        </div>
+                    ''')
+            
+                # Include feedback restrictions information
+                feedback_info = ""
+                if conversation_id:
+                    record = self._load_conversation_record(conversation_id)
+                    remaining = max(0, record["max_feedback_rounds"] - record["feedback_count"])
+                    if remaining > 0:
+                        feedback_info = f'<div class="bg-blue-50 p-3 rounded-lg mb-4 text-blue-700">You have {remaining} feedback rounds remaining.</div>'
+                    else:
+                        feedback_info = '<div class="bg-yellow-50 p-3 rounded-lg mb-4 text-yellow-700">You have reached the maximum number of feedback rounds.</div>'
+                
+                return feedback_info + ''.join(new_messages)
+
+        except Exception as e:
+            error_message = f"Error processing feedback: {str(e)}"
+            logging.error(error_message)
+            return f'<div class="error-message bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">{error_message}</div>'
