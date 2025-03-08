@@ -1476,10 +1476,7 @@ class BusinessAnalyzer:
     
             # Start the analysis by initiating chat with user_proxy
             try:
-                self.user_proxy.initiate_chat(
-                    manager,
-                    message=initial_prompt
-                )
+                self.user_proxy.initiate_chat(manager, initial_prompt)
             except Exception as e:
                 error_msg = f"Error during chat initiation: {str(e)}"
                 logging.error(error_msg)
@@ -1497,7 +1494,7 @@ class BusinessAnalyzer:
             current_messages = []
             execution_state['stage'] = 'results_processing'
 
-            for message in groupchat.messages:
+            for message in manager.conversation.messages:
                 # Extract message properties consistently
                 if isinstance(message, dict):
                     role = message.get("role", "")
