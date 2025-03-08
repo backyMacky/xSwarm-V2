@@ -43,6 +43,9 @@ from typing import Dict, List, Any, Optional, Union
 from openai import OpenAI
 from services.utils.markdown_converter import *
 from services.vector_db import get_connector, parse_vector_store_ids
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -68,16 +71,9 @@ class LibrarianAgent(autogen.AssistantAgent):
         get_available_vector_stores(): Returns information about available vector stores.
     """
     
-    def __init__(
-        self,
-        name: str,
-        llm_config: Dict,
-        system_message: str,
-        openai_assistant: None,
-        assistant_id: str,
-        vector_store_ids: List[str],
-        config: Config
-    ):
+    def __init__(self, name: str, llm_config: Dict = None, system_message: str = None,
+                 openai_assistant: Any = None, assistant_id: str = None,
+                 vector_store_ids: List[str] = None, config: Any = None):
         """
         Initializes the LibrarianAgent with necessary configurations and connections.
 
@@ -95,37 +91,27 @@ class LibrarianAgent(autogen.AssistantAgent):
         """
         super().__init__(name=name, llm_config=llm_config, system_message=system_message)
         
-        # Store base configuration
-        self.llm_config = llm_config
         self.openai_assistant = openai_assistant
         self.assistant_id = assistant_id
-        self.vector_store_ids = parse_vector_store_ids(vector_store_ids)
-        self.logger = logging.getLogger(__name__)
+        self.vector_store_ids = vector_store_ids
         self.config = config
-        self.vector_db_connectors = {}
-
-        # Initialize OpenAI client
-        try:
-            api_key = llm_config["config_list"][0]["api_key"]
-            self.client = OpenAI(api_key=api_key)
-            self.logger.info("OpenAI client initialized successfully.")
-        except (KeyError, IndexError) as e:
-            self.logger.error(f"Failed to initialize OpenAI client: {str(e)}")
-            raise ValueError("Invalid LLM configuration provided")
-
-        # Verify assistant exists
-        try:
-            assistant_info = self.client.beta.assistants.retrieve(
-                assistant_id=self.assistant_id
-            )
-            self.logger.info(f"Assistant verified: {assistant_info}")
-        except Exception as e:
-            # Don't reference 'assistant_info' here since it may not be assigned
-            self.logger.error(f"Assistant verification failed: {str(e)}")
-            raise ValueError("Invalid or unregistered ASSISTANT_ID provided in configuration")
+        self.logger = logging.getLogger(__name__)
+        self._executor = ThreadPoolExecutor(max_workers=5)
+        
+        # Initialize OpenAI client if assistant_id is provided
+        if self.assistant_id:
+            self.client = OpenAI()
             
-        # Initialize vector database connectors if configured
-        self._initialize_vector_db_connectors()
+        # Set up vector store connections
+        self.vector_db_connectors = {}
+        if vector_store_ids:
+            for store_id in parse_vector_store_ids(vector_store_ids):
+                try:
+                    connector = get_connector(store_id)
+                    if connector:
+                        self.vector_db_connectors[store_id] = connector
+                except Exception as e:
+                    self.logger.error(f"Error connecting to vector store {store_id}: {str(e)}")
 
     def _initialize_vector_db_connectors(self):
         """Initialize vector database connectors from configuration."""
@@ -313,48 +299,592 @@ class LibrarianAgent(autogen.AssistantAgent):
         self.logger.error(error_msg)
         self.log_message(error_msg)
 
-    def process_message(self, message: Dict) -> Dict:
+    async def process_message_async(self, message: Dict) -> Dict:
         """
-        Processes incoming messages and generates responses.
-
-        Args:
-            message (Dict): Input message containing content to process.
-
-        Returns:
-            Dict: Processed response.
-
-        Raises:
-            Exception: If message processing fails.
-        """
-        request_id = ''.join(random.choices(string.ascii_letters + string.digits, k=8))
-        start_time = time.time()
-        metrics = self._initialize_metrics(request_id, start_time)
-
-        self.log_message(f"\n=== Starting Message Processing [{request_id}] ===")
+        Process a message asynchronously with improved error handling, timeouts, and progress tracking.
         
-        if not self.config.LIBRARIAN_ENABLED:
-            return {'role': 'assistant', 'content': "Librarian agent is disabled."}
+        Args:
+            message (Dict): Message to process
+            
+        Returns:
+            Dict: Response with processed content
+        """
+        start_time = time.time()
+        request_id = os.urandom(8).hex()
+        metrics = self._initialize_metrics(request_id, start_time)
+        tasks = []
 
         try:
-            content = message.get('content', '').strip()
-            questions = self.break_down_brief_to_questions(content)
-            metrics['questions_generated'] = len(questions)
+            content = message.get('content', '')
+            if not content:
+                return {"error": "No content provided", "status": "error"}
 
-            thread = self._create_and_process_thread(content, questions, metrics)
-            return self._format_final_response(thread, questions, metrics)
+            # Break down brief into research questions with timeout
+            async with asyncio.timeout(30):  # 30 second timeout for question generation
+                questions = await asyncio.to_thread(
+                    self.break_down_brief_to_questions,
+                    content
+                )
+                self._validate_and_log_questions(questions, request_id)
 
-        except Exception as e:
+            # Initialize progress tracking
+            total_questions = len(questions)
+            progress_increment = 100.0 / (total_questions if total_questions > 0 else 1)
+            total_progress = 0
+
+            # Create thread with timeout
+            async with asyncio.timeout(60):  # 1 minute timeout for thread creation
+                thread = await self._create_thread_async(content, questions)
+                if not thread:
+                    raise ValueError("Failed to create thread")
+
+            # Process questions with proper task management and progress tracking
+            try:
+                async with asyncio.timeout(300):  # 5 minute timeout for all processing
+                    for i, question in enumerate(questions):
+                        task = asyncio.create_task(
+                            self._process_single_question_async(
+                                thread, question, i, metrics
+                            ),
+                            name=f"question_{i}_{question[:30]}"
+                        )
+                        tasks.append(task)
+
+                    # Process questions concurrently with progress tracking
+                    for task in asyncio.as_completed(tasks):
+                        try:
+                            await task
+                            total_progress += progress_increment
+                            self.event_system.emit(
+                                EventType.PROGRESS,
+                                f"Research progress: {min(total_progress, 100):.1f}%",
+                                source="LibrarianAgent"
+                            )
+                        except Exception as e:
+                            logger.error(f"Error in question task {task.get_name()}: {str(e)}")
+                            metrics['errors'].append(str(e))
+
+            except TimeoutError:
+                logger.error("Timeout while processing questions")
+                metrics['errors'].append("Processing timeout")
+            finally:
+                # Cancel any remaining tasks
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+
+            # Format final response with timeout
+            async with asyncio.timeout(30):  # 30 second timeout for response formatting
+                response = await asyncio.to_thread(
+                    self._format_final_response,
+                    thread, questions, metrics
+                )
+                
+            return response
+
+        except TimeoutError as e:
+            logger.error(f"Operation timeout in LibrarianAgent: {str(e)}")
             return self._handle_processing_error(e, request_id, start_time)
+        except Exception as e:
+            logger.error(f"Error in LibrarianAgent: {str(e)}")
+            return self._handle_processing_error(e, request_id, start_time)
+        finally:
+            # Ensure all tasks are cleaned up
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
 
-    def _create_and_process_thread(self, content: str, questions: List[str], metrics: Dict) -> Any:
-        """Create and process analysis thread with comprehensive error handling."""
-        enhanced_prompt = self._create_enhanced_prompt(content, questions)
-        thread = self.client.beta.threads.create(
-            messages=[{"role": "user", "content": enhanced_prompt}]
+    async def _create_thread_async(self, content: str, questions: List[str]) -> Any:
+        """Create a thread asynchronously with retries."""
+        retries = 3
+        backoff = 1
+
+        for attempt in range(retries):
+            try:
+                return await asyncio.to_thread(
+                    self._create_thread,
+                    content,
+                    questions
+                )
+            except Exception as e:
+                if attempt == retries - 1:
+                    raise
+                logger.warning(f"Thread creation attempt {attempt + 1} failed: {str(e)}")
+                await asyncio.sleep(backoff)
+                backoff *= 2
+
+    async def _process_single_question_async(
+        self, thread: Any, question: str, 
+        index: int, metrics: Dict
+    ) -> None:
+        """Process a single question asynchronously with retries and timeouts."""
+        retries = 2
+        backoff = 1
+
+        for attempt in range(retries):
+            try:
+                async with asyncio.timeout(60):  # 1 minute timeout per question
+                    start_time = time.time()
+                    
+                    # Create message
+                    message = await asyncio.to_thread(
+                        self._create_message,
+                        thread.id,
+                        question
+                    )
+
+                    # Create and monitor run
+                    run = await asyncio.to_thread(
+                        self._create_run,
+                        thread.id,
+                        self.assistant_id
+                    )
+
+                    # Monitor run completion with timeout
+                    await self._monitor_run_completion_async(
+                        run, thread.id, index, start_time
+                    )
+
+                    metrics['questions_processed'] += 1
+                    return
+
+            except TimeoutError:
+                if attempt == retries - 1:
+                    raise
+                logger.warning(f"Question processing attempt {attempt + 1} timed out")
+                await asyncio.sleep(backoff)
+                backoff *= 2
+            except Exception as e:
+                if attempt == retries - 1:
+                    raise
+                logger.warning(f"Question processing attempt {attempt + 1} failed: {str(e)}")
+                await asyncio.sleep(backoff)
+                backoff *= 2
+
+    async def _monitor_run_completion_async(
+        self, run: Any, thread_id: str, 
+        question_index: int, start_time: float
+    ) -> None:
+        """Monitor run completion asynchronously with timeout."""
+        async with asyncio.timeout(120):  # 2 minute timeout for run completion
+            while True:
+                run = await asyncio.to_thread(
+                    self._check_run_status,
+                    run.id,
+                    thread_id
+                )
+                
+                if run.status == "completed":
+                    duration = time.time() - start_time
+                    logger.info(f"Question {question_index + 1} completed in {duration:.2f}s")
+                    return
+                elif run.status in ["failed", "cancelled", "expired"]:
+                    raise ValueError(f"Run failed with status: {run.status}")
+                    
+                await asyncio.sleep(1)  # Poll every second
+
+    def search(self, query: str, vector_store_type: str = None, collection: str = None, 
+              limit: int = 10, filter_dict: Dict[str, Any] = None) -> List[Dict[str, Any]]:
+        """
+        Searches vector stores based on the provided query and parameters.
+        Uses async functionality internally for better performance.
+
+        Args:
+            query (str): Search query text.
+            vector_store_type (Optional[str]): Type of vector store to search.
+            collection (Optional[str]): Specific collection to search within.
+            limit (int): Maximum number of results.
+            filter_dict (Optional[Dict[str, Any]]): Filter criteria.
+
+        Returns:
+            List[Dict[str, Any]]: Search results with metadata.
+        """
+        # Create or get an event loop
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_closed():
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+        except RuntimeError:
+            # No event loop exists in current thread
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            
+        # Run the async implementation in the event loop
+        return loop.run_until_complete(
+            self._search_impl(query, vector_store_type, collection, limit, filter_dict)
         )
+    
+    async def _search_impl(self, query: str, vector_store_type: str = None, collection: str = None, 
+                         limit: int = 10, filter_dict: Dict[str, Any] = None) -> List[Dict[str, Any]]:
+        """
+        Async implementation of search method.
+        """
+        self.logger.info(f"Vector store search: {query} in {vector_store_type}/{collection}")
+        
+        # Default to OpenAI search
+        if not vector_store_type or vector_store_type == 'openai':
+            try:
+                self.logger.info(f"Would search OpenAI vector store: {query}")
+                return [{"source": "openai", "message": "OpenAI vector search not implemented directly"}]
+            except Exception as e:
+                self.logger.error(f"Error in OpenAI vector search: {str(e)}")
+                return []
+        
+        # Use a specific vector database connector
+        if vector_store_type in self.vector_db_connectors:
+            connector = self.vector_db_connectors[vector_store_type]
+            
+            try:
+                if not connector.is_connected and not connector.connect():
+                    self.logger.error(f"Failed to connect to {vector_store_type}")
+                    return []
+                
+                # Get embedding for query - this can be made async if the embedding service has async API
+                from services.utils.embeddings import get_embedding
+                # This would be better as get_embedding_async if available
+                
+                # Run the embedding generation in a thread pool to avoid blocking
+                with ThreadPoolExecutor() as executor:
+                    query_embedding = await asyncio.get_event_loop().run_in_executor(
+                        executor, 
+                        lambda: get_embedding(query)
+                    )
+                
+                # If connector provides async search method
+                if hasattr(connector, 'search_async'):
+                    results = await connector.search_async(
+                        collection_name=collection,
+                        query_vector=query_embedding,
+                        limit=limit,
+                        filter_dict=filter_dict
+                    )
+                else:
+                    # Fall back to synchronous method if async not available
+                    # Run in a thread pool to avoid blocking
+                    loop = asyncio.get_event_loop()
+                    results = await loop.run_in_executor(
+                        None,
+                        lambda: connector.search(
+                            collection_name=collection,
+                            query_vector=query_embedding,
+                            limit=limit,
+                            filter_dict=filter_dict
+                        )
+                    )
+                
+                return results
+                
+            except Exception as e:
+                self.logger.error(f"Error searching in {vector_store_type}: {str(e)}")
+                return []
+        
+        return []
+        
+    def query(self, question: str, context: str = None, vector_store_type: str = None, 
+             collection: str = None) -> Dict[str, Any]:
+        """
+        Performs a query operation, combining context with AI processing.
+        Uses async functionality internally for better performance.
 
-        self._process_questions_in_thread(thread, questions, metrics)
-        return thread
+        Args:
+            question (str): The question to be answered.
+            context (Optional[str]): Contextual information to aid in answering.
+            vector_store_type (Optional[str]): Type of vector store to use.
+            collection (Optional[str]): Collection to search within.
+
+        Returns:
+            Dict[str, Any]: Query results with metadata.
+        """
+        # Create or get an event loop
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_closed():
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+        except RuntimeError:
+            # No event loop exists in current thread
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            
+        # Run the async implementation in the event loop
+        return loop.run_until_complete(
+            self._query_impl(question, context, vector_store_type, collection)
+        )
+    
+    async def _query_impl(self, question: str, context: str = None, vector_store_type: str = None, 
+                        collection: str = None) -> Dict[str, Any]:
+        """
+        Async implementation of query method.
+        """
+        # First retrieve context if not provided
+        if not context and (vector_store_type and collection):
+            search_results = await self._search_impl(
+                query=question,
+                vector_store_type=vector_store_type,
+                collection=collection,
+                limit=5
+            )
+            
+            context = "\n\n".join([
+                f"Source {i+1}: {result.get('content', '')}" 
+                for i, result in enumerate(search_results)
+            ])
+        
+        # Now we can process the query with context
+        try:
+            # Use an executor to run the AI processing asynchronously if it's a blocking operation
+            loop = asyncio.get_event_loop()
+            # This is a placeholder for actual AI processing - modify based on your actual implementation
+            result = await loop.run_in_executor(
+                None, 
+                lambda: {"answer": "Answer would be processed here with the context", "context": context}
+            )
+            return result
+        except Exception as e:
+            self.logger.error(f"Error in async query processing: {str(e)}")
+            return {"error": str(e)}
+            
+    def batch_search(self, queries: List[str], vector_store_type: str = None, 
+                    collection: str = None, limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Executes multiple search queries in parallel efficiently.
+        
+        This is particularly useful when breaking down a complex question into multiple sub-queries
+        and wanting to retrieve relevant information for all of them efficiently.
+        
+        Args:
+            queries (List[str]): List of search queries to execute in parallel
+            vector_store_type (Optional[str]): Type of vector store to search
+            collection (Optional[str]): Specific collection to search within
+            limit (int): Maximum number of results per query
+            
+        Returns:
+            Dict[str, List[Dict[str, Any]]]: Dictionary mapping each query to its search results
+        """
+        # Create or get an event loop
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_closed():
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+        except RuntimeError:
+            # No event loop exists in current thread
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            
+        # Run the async implementation in the event loop
+        return loop.run_until_complete(
+            self._batch_search_impl(queries, vector_store_type, collection, limit)
+        )
+        
+    async def _batch_search_impl(self, queries: List[str], vector_store_type: str = None, 
+                               collection: str = None, limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Async implementation of batch_search.
+        """
+        self.logger.info(f"Running batch search for {len(queries)} queries in parallel")
+        tasks = {}
+        
+        # Create a task for each query
+        for query in queries:
+            task = asyncio.create_task(
+                self._search_impl(
+                    query=query,
+                    vector_store_type=vector_store_type,
+                    collection=collection,
+                    limit=limit
+                )
+            )
+            tasks[query] = task
+        
+        # Wait for all tasks to complete
+        results = {}
+        for query, task in tasks.items():
+            try:
+                results[query] = await task
+            except Exception as e:
+                self.logger.error(f"Error processing query '{query}': {str(e)}")
+                results[query] = []
+                
+        return results
+        
+    def process_project_brief(self, project_brief: str) -> Dict[str, Any]:
+        """
+        Process a project brief by breaking it down into questions,
+        searching for relevant information, and assembling a comprehensive response.
+        
+        Uses async functionality internally for better performance.
+        
+        Args:
+            project_brief (str): The project brief text to process
+            
+        Returns:
+            Dict[str, Any]: Structured response with retrieved information
+        """
+        # Create or get an event loop
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_closed():
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+        except RuntimeError:
+            # No event loop exists in current thread
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            
+        # Run the async implementation in the event loop
+        return loop.run_until_complete(
+            self._process_project_brief_impl(project_brief)
+        )
+    
+    async def _process_project_brief_impl(self, project_brief: str) -> Dict[str, Any]:
+        """
+        Async implementation of process_project_brief.
+        """
+        start_time = time.time()
+        
+        try:
+            # Break down the brief into specific questions
+            questions = self.break_down_brief_to_questions(project_brief)
+            
+            if not questions:
+                self.logger.warning("No questions generated from project brief")
+                return {
+                    "status": "warning",
+                    "message": "Could not generate research questions from the project brief",
+                    "content": "No specific questions could be identified in the brief."
+                }
+            
+            # For each question, search across all available vector stores
+            available_stores = self.get_available_vector_stores()
+            
+            # Track results per store
+            all_results = {}
+            
+            # For each vector store type and collection, run parallel search
+            search_tasks = []
+            
+            for store_type, collections in available_stores.items():
+                for collection in collections:
+                    task = asyncio.create_task(
+                        self._batch_search_impl(
+                            queries=questions,
+                            vector_store_type=store_type,
+                            collection=collection,
+                            limit=3  # Limit per query to avoid overwhelming results
+                        )
+                    )
+                    search_tasks.append((store_type, collection, task))
+            
+            # Wait for all search tasks to complete
+            for store_type, collection, task in search_tasks:
+                try:
+                    store_key = f"{store_type}/{collection}"
+                    all_results[store_key] = await task
+                except Exception as e:
+                    self.logger.error(f"Error searching {store_type}/{collection}: {str(e)}")
+            
+            # Process and organize the results
+            organized_results = self._organize_search_results(questions, all_results)
+            
+            # Create a final response
+            return {
+                "status": "success", 
+                "message": "Research completed successfully",
+                "execution_time": time.time() - start_time,
+                "questions": questions,
+                "results": organized_results,
+                "summary": self._generate_research_summary(organized_results)
+            }
+            
+        except Exception as e:
+            self.logger.error(f"Error in async project brief processing: {str(e)}")
+            return {
+                "status": "error",
+                "message": f"Research failed: {str(e)}",
+                "execution_time": time.time() - start_time
+            }
+    
+    def _organize_search_results(self, questions: List[str], all_results: Dict[str, Dict[str, List[Dict[str, Any]]]]) -> Dict[str, Any]:
+        """Organize search results by question"""
+        organized = {}
+        
+        for question in questions:
+            question_results = []
+            
+            # Gather results from all stores for this question
+            for store_key, store_results in all_results.items():
+                if question in store_results:
+                    # Add store information to each result
+                    for result in store_results[question]:
+                        result["source_store"] = store_key
+                        question_results.append(result)
+            
+            # Sort by relevance if available
+            question_results.sort(
+                key=lambda x: x.get("relevance", 0) if isinstance(x.get("relevance"), (int, float)) else 0, 
+                reverse=True
+            )
+            
+            organized[question] = question_results
+            
+        return organized
+    
+    def _generate_research_summary(self, organized_results: Dict[str, List[Dict[str, Any]]]) -> str:
+        """Generate a summary of the research findings"""
+        summary_parts = []
+        
+        summary_parts.append("# Research Summary\n")
+        
+        for question, results in organized_results.items():
+            summary_parts.append(f"## {question}\n")
+            
+            if not results:
+                summary_parts.append("No relevant information found.\n\n")
+                continue
+                
+            # Add a brief summary of top findings
+            summary_parts.append("Key findings:\n")
+            
+            for i, result in enumerate(results[:3], 1):  # Just use top 3 results
+                content = result.get("content", "").strip()
+                if content:
+                    # Truncate long content
+                    if len(content) > 200:
+                        content = content[:197] + "..."
+                    
+                    summary_parts.append(f"{i}. {content}\n")
+            
+            summary_parts.append("\n")
+            
+        return "\n".join(summary_parts)
+
+    def get_available_vector_stores(self) -> Dict[str, List[str]]:
+        """
+        Get all available vector stores and their collections.
+        
+        Returns:
+            Dict[str, List[str]]: Mapping of vector store types to their collections
+        """
+        result = {}
+        
+        # First include all OpenAI vector stores
+        result["openai"] = self.vector_store_ids
+        
+        # Then add all custom vector stores
+        for db_type, connector in self.vector_db_connectors.items():
+            try:
+                if not connector.is_connected and not connector.connect():
+                    continue
+                    
+                collections = connector.list_collections()
+                result[db_type] = collections
+                
+            except Exception as e:
+                self.logger.error(f"Error listing collections for {db_type}: {str(e)}")
+                
+        return result
 
     def _create_enhanced_prompt(self, content: str, questions: List[str]) -> str:
         """Create enhanced prompt for analysis."""
@@ -368,49 +898,6 @@ class LibrarianAgent(autogen.AssistantAgent):
 
         Please provide a comprehensive analysis incorporating findings from the research database.
         Focus on specific insights, data-driven observations, and practical implications."""
-
-    def _process_questions_in_thread(self, thread: Any, questions: List[str], metrics: Dict) -> None:
-        """Process each question in the thread with detailed progress tracking."""
-        for i, question in enumerate(questions, 1):
-            try:
-                self._process_single_question(thread, question, i, metrics)
-            except Exception as e:
-                self.logger.error(f"Error processing question {i}: {str(e)}")
-                continue
-
-    def _process_single_question(self, thread: Any, question: str, index: int, metrics: Dict) -> None:
-        """Process a single question with comprehensive error handling and logging."""
-        question_start = time.time()
-        
-        message = self.client.beta.threads.messages.create(
-            thread_id=thread.id,
-            role="user",
-            content=f"Research Focus {index}: {question}"
-        )
-
-        run = self.client.beta.threads.runs.create(
-            thread_id=thread.id,
-            assistant_id=self.assistant_id
-        )
-
-        self._monitor_run_completion(run, thread.id, index, question_start)
-        metrics['questions_processed'] += 1
-
-    def _monitor_run_completion(self, run: Any, thread_id: str, question_index: int, start_time: float) -> None:
-        """Monitor the completion of a run with detailed status tracking."""
-        polling_count = 0
-        while run.status in ["queued", "in_progress"]:
-            polling_count += 1
-            run = self.client.beta.threads.runs.retrieve(
-                thread_id=thread_id,
-                run_id=run.id
-            )
-            
-            if polling_count % 5 == 0:
-                elapsed = time.time() - start_time
-                self.log_message(f"Status update - Question {question_index}: {run.status} ({elapsed:.2f}s elapsed)")
-            
-            time.sleep(1)
 
     def _format_final_response(self, thread: Any, questions: List[str], metrics: Dict) -> Dict:
         """Format the final response with optional citations."""
@@ -510,7 +997,8 @@ class LibrarianAgent(autogen.AssistantAgent):
             'questions_generated': 0,
             'questions_processed': 0,
             'citations_processed': 0,
-            'total_messages': 0
+            'total_messages': 0,
+            'errors': []
         }
 
     def _handle_processing_error(self, error: Exception, request_id: str, start_time: float) -> Dict:
@@ -532,153 +1020,3 @@ class LibrarianAgent(autogen.AssistantAgent):
         """Log a message with both print and logger."""
         print(message)
         self.logger.info(message)
-
-    # Methods for other agents to use specific vector stores
-    
-    def get_available_vector_stores(self) -> Dict[str, List[str]]:
-        """
-        Get all available vector stores and their collections.
-        
-        Returns:
-            Dict[str, List[str]]: Mapping of vector store types to their collections
-        """
-        result = {}
-        
-        # First include all OpenAI vector stores
-        result["openai"] = self.vector_store_ids
-        
-        # Then add all custom vector stores
-        for db_type, connector in self.vector_db_connectors.items():
-            try:
-                if not connector.is_connected and not connector.connect():
-                    continue
-                    
-                collections = connector.list_collections()
-                result[db_type] = collections
-                
-            except Exception as e:
-                self.logger.error(f"Error listing collections for {db_type}: {str(e)}")
-                
-        return result
-    
-    def search(self, query: str, vector_store_type: str = None, collection: str = None, 
-              limit: int = 10, filter_dict: Dict[str, Any] = None) -> List[Dict[str, Any]]:
-        """
-        Searches vector stores based on the provided query and parameters.
-
-        Args:
-            query (str): Search query text.
-            vector_store_type (Optional[str]): Type of vector store to search.
-            collection (Optional[str]): Specific collection to search within.
-            limit (int): Maximum number of results.
-            filter_dict (Optional[Dict[str, Any]]): Filter criteria.
-
-        Returns:
-            List[Dict[str, Any]]: Search results with metadata.
-        """
-        self.logger.info(f"Vector store search: {query} in {vector_store_type}/{collection}")
-        
-        # Default to OpenAI search
-        if not vector_store_type or vector_store_type == 'openai':
-            # Use OpenAI's vector search if no specific vector store was requested
-            try:
-                # This would need to be implemented to search using the OpenAI API
-                # For now, we'll just log that it would happen
-                self.logger.info(f"Would search OpenAI vector store: {query}")
-                return [{"source": "openai", "message": "OpenAI vector search not implemented directly"}]
-            except Exception as e:
-                self.logger.error(f"Error in OpenAI vector search: {str(e)}")
-                return []
-        
-        # Use a specific vector database connector
-        if vector_store_type in self.vector_db_connectors:
-            connector = self.vector_db_connectors[vector_store_type]
-            
-            try:
-                if not connector.is_connected and not connector.connect():
-                    self.logger.error(f"Failed to connect to {vector_store_type}")
-                    return []
-                
-                # Get embedding for query
-                # This is a simplified example - in practice, you would need to generate embeddings
-                # using the same model that was used to create the vector database
-                from services.utils.embeddings import get_embedding
-                query_embedding = get_embedding(query)
-                
-                # Search the database
-                results = connector.search(
-                    collection_name=collection,
-                    query_vector=query_embedding,
-                    limit=limit,
-                    filter_dict=filter_dict
-                )
-                
-                return results
-                
-            except Exception as e:
-                self.logger.error(f"Error searching in {vector_store_type}: {str(e)}")
-                return []
-        
-        self.logger.warning(f"Vector store type {vector_store_type} not available")
-        return []
-        
-    def query(self, question: str, context: str = None, vector_store_type: str = None, 
-             collection: str = None) -> Dict[str, Any]:
-        """
-        Queries vector stores using Retrieval-Augmented Generation (RAG).
-
-        Args:
-            question (str): The question to answer.
-            context (Optional[str]): Additional context.
-            vector_store_type (Optional[str]): Type of vector store to use.
-            collection (Optional[str]): Specific collection to query.
-
-        Returns:
-            Dict[str, Any]: Answer with sources and confidence.
-        """
-        self.logger.info(f"Vector store query: {question} in {vector_store_type}/{collection}")
-        
-        # Step 1: Search for relevant documents
-        search_results = self.search(
-            query=question,
-            vector_store_type=vector_store_type,
-            collection=collection,
-            limit=5
-        )
-        
-        if not search_results:
-            return {
-                "answer": "I couldn't find relevant information to answer this question.",
-                "sources": [],
-                "confidence": 0.0
-            }
-        
-        # Step 2: Build context from search results
-        documents = []
-        sources = []
-        
-        for result in search_results:
-            if "content" in result:
-                documents.append(result["content"])
-            elif "text" in result:
-                documents.append(result["text"])
-                
-            if "source" in result:
-                sources.append(result["source"])
-            elif "id" in result:
-                sources.append(result["id"])
-        
-        # Combine documents into context
-        combined_context = "\n\n".join(documents)
-        
-        # Step 3: Answer the question using the context
-        # For a real implementation, you would use the LLM to generate an answer
-        # This is a placeholder
-        answer = f"Based on the retrieved documents, I would answer: This is a placeholder answer. In a real implementation, the answer would be generated by an LLM using the context from {vector_store_type}/{collection}."
-        
-        return {
-            "answer": answer,
-            "sources": sources,
-            "confidence": 0.7,  # Placeholder confidence score
-            "context_used": combined_context[:200] + "..." if len(combined_context) > 200 else combined_context
-        }

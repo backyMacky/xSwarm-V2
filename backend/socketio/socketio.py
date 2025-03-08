@@ -165,10 +165,18 @@ def handle_form_submission(data: Dict[str, Any]) -> None:
 
         # --- Sanitize and validate input ---
         focus_areas: List[str] = [area.strip() for area in form_data['focus_areas'].split(',') if area.strip()]
-        sanitization_result = analyzer.apply_sanitization(form_data['project_brief'], focus_areas)
-        if sanitization_result and sanitization_result.get('status') == 'error':
-            emit_response('error', room=request.sid, result=sanitization_result['error_html'])
+        sanitized_brief, sanitized_focus_areas, warnings = analyzer.sanitize_project_brief(form_data['project_brief'], focus_areas)
+        if warnings:
+            for warning in warnings:
+                emit('warning', {'message': warning})
+        
+        if not sanitized_brief:
+            emit('error', {'message': 'Invalid project brief after sanitization'})
             return
+        
+        # Update form data with sanitized values
+        form_data['project_brief'] = sanitized_brief
+        form_data['focus_areas'] = sanitized_focus_areas
 
         # --- Setup agents ---
         if not analyzer.setup_agents(selected_agents):

@@ -441,33 +441,64 @@ class KeywordAnalyzer:
             
         return score
 
-    def analyze_intent(self, text: str) -> Dict:
+    def analyze_intent(self, text: str, openai_client=None) -> Dict:
         """
-        Analyze text to identify key themes and word frequency.
+        Analyzes the intent and themes of the given text.
         
         Args:
-            text (str): Text to analyze
+            text (str): The text to analyze
+            openai_client: Optional OpenAI client for enhanced analysis
             
         Returns:
-            Dict: Analysis results
+            Dict: Analysis results containing:
+                - top_themes: List of (theme, count) tuples
+                - word_count: Total word count
+                - unique_words: Count of unique words
+                - keyword_density: Dictionary of keyword frequencies
         """
-        # Clean and tokenize text
-        text = self._clean_text(text)
-        stop_words = set(stopwords.words('english'))
-        tokens = word_tokenize(text)
-        
-        # Count word frequencies
-        word_freq = Counter(
-            word for word in tokens 
-            if word.isalnum() and word not in stop_words
-        )
-        
-        # Get top themes
-        top_themes = word_freq.most_common(5)
-        
-        return {
-            "top_themes": top_themes,
-            "keyword_density": {word: count/len(tokens) for word, count in top_themes},
-            "word_count": len(tokens),
-            "unique_words": len(set(tokens))
-        }
+        try:
+            # Clean and preprocess the text
+            cleaned_text = self._clean_text(text)
+            expanded_text = self._expand_abbreviations(cleaned_text)
+            
+            # Tokenize and get word frequencies
+            tokens = word_tokenize(expanded_text.lower())
+            words = [word for word in tokens if word not in stopwords.words('english') 
+                    and word not in string.punctuation]
+            
+            # Calculate basic metrics
+            word_count = len(words)
+            unique_words = len(set(words))
+            
+            # Get keyword frequencies
+            keyword_freq = Counter(words)
+            
+            # Extract themes based on available tools
+            if openai_client:
+                # Use OpenAI for enhanced theme extraction
+                try:
+                    themes = self._extract_chat_keywords(text, openai_client)
+                    theme_counts = [(theme, keyword_freq.get(theme.lower(), 1)) for theme in themes]
+                except Exception as e:
+                    logging.warning(f"OpenAI theme extraction failed: {str(e)}. Falling back to traditional method.")
+                    theme_counts = keyword_freq.most_common(8)
+            else:
+                # Fallback to traditional keyword extraction
+                theme_counts = keyword_freq.most_common(8)
+            
+            return {
+                'top_themes': theme_counts,
+                'word_count': word_count,
+                'unique_words': unique_words,
+                'keyword_density': dict(keyword_freq)
+            }
+            
+        except Exception as e:
+            logging.error(f"Error in analyze_intent: {str(e)}")
+            # Return minimal analysis in case of error
+            return {
+                'top_themes': [],
+                'word_count': len(text.split()),
+                'unique_words': 0,
+                'keyword_density': {}
+            }

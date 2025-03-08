@@ -7,11 +7,25 @@ from dataclasses import dataclass
 
 @dataclass
 class PromptConfig:
-    """Configuration settings for prompt optimization."""
+    """
+    Configuration settings for prompt optimization.
+    
+    Attributes:
+        max_length: Maximum character length for prompts
+        max_tokens: Maximum token count for prompts
+        model_name: Model to use for token counting
+        truncation_strategy: Strategy to use when truncating content:
+            - "smart": Intelligently truncates content based on relevance and keywords
+            - "beginning": Keeps text from the beginning, discards from the end
+            - "end": Keeps text from the end, discards from the beginning
+        preserve_keywords: Keywords to prioritize during truncation
+        enable_summarization: Whether to use summarization
+        min_summary_ratio: Minimum ratio for summary (compared to original)
+    """
     max_length: int = 20000  # Maximum character length
     max_tokens: int = 8000   # Maximum token count
-    model_name: str = "gpt-4"  # Model to use for token counting
-    truncation_strategy: str = "smart"  # "smart", "beginning", "end"
+    model_name: str = "gpt-4o"  # Model to use for token counting
+    truncation_strategy: str = "end"  # "smart", "beginning", "end"
     preserve_keywords: List[str] = None  # Keywords to prioritize during truncation
     enable_summarization: bool = True  # Whether to use summarization
     min_summary_ratio: float = 0.3  # Minimum ratio for summary (compared to original)
@@ -27,6 +41,18 @@ class PromptManager:
     3. Chunking/modular prompting approaches
     4. Intelligent summarization
     5. Content prioritization based on relevance
+    
+    Truncation Strategies:
+    - "smart": Uses contextual relevance to keep the most important content,
+               prioritizing paragraphs with keywords and important information.
+    - "beginning": Keeps content from the beginning, discarding from the end.
+               Useful when introductory content matters most.
+    - "end": Keeps content from the end, discarding from the beginning.
+               Useful for conversations where recent context matters most.
+               
+    The truncation strategy can be configured in the PromptConfig.
+    When a prompt exceeds the token limit, the system will apply the
+    selected strategy to reduce it to a manageable size.
     """
     
     def __init__(self, config: Optional[PromptConfig] = None):
@@ -72,18 +98,43 @@ class PromptManager:
         if self.is_within_limits(text):
             return text
             
-        # Apply optimization strategies in sequence until within limits
+        # Apply optimization strategies based on configuration
         optimized_text = text
         
-        # 1. Try smart truncation first
-        optimized_text = self.smart_truncate(optimized_text, context)
-        if self.is_within_limits(optimized_text):
-            return optimized_text
+        # Use the specified truncation strategy from config
+        if self.config.truncation_strategy == "end":
+            # End strategy: Keep content from the end, truncate from beginning
+            # We can achieve this by reversing the text, using existing truncation, then reversing back
+            token_count = self.count_tokens(text)
+            if token_count > self.config.max_tokens:
+                # Calculate how many tokens to keep (95% of max)
+                tokens_to_keep = int(self.config.max_tokens * 0.95)
+                # Get all tokens
+                tokens = self.tokenizer.encode(text)
+                # Take tokens from the end
+                end_tokens = tokens[-tokens_to_keep:] if len(tokens) > tokens_to_keep else tokens
+                # Decode back to text
+                optimized_text = self.tokenizer.decode(end_tokens)
+                # Add indicator that beginning was truncated
+                optimized_text = "[beginning content truncated]\n\n" + optimized_text
             
-        # 2. If still too long, try more aggressive truncation
-        optimized_text = self.hard_truncate(optimized_text)
-        if self.is_within_limits(optimized_text):
-            return optimized_text
+            if self.is_within_limits(optimized_text):
+                return optimized_text
+        elif self.config.truncation_strategy == "beginning":
+            # Use beginning truncation (keeps text from the beginning)
+            optimized_text = self.hard_truncate(optimized_text)  # This already keeps the beginning
+            if self.is_within_limits(optimized_text):
+                return optimized_text
+        else:  # "smart" or any other value
+            # 1. Try smart truncation first
+            optimized_text = self.smart_truncate(optimized_text, context)
+            if self.is_within_limits(optimized_text):
+                return optimized_text
+            
+            # 2. If still too long, try more aggressive truncation
+            optimized_text = self.hard_truncate(optimized_text)
+            if self.is_within_limits(optimized_text):
+                return optimized_text
             
         # 3. As a last resort, use summarization if enabled
         if self.config.enable_summarization:
@@ -91,8 +142,14 @@ class PromptManager:
             optimized_text = self.summarize_content(optimized_text, context)
             
         # 4. If all else fails, force truncation to the max token limit
+        # For "end" strategy, use the same approach as above but with exact max_tokens
         if not self.is_within_limits(optimized_text):
-            optimized_text = self.force_truncate_to_token_limit(optimized_text)
+            if self.config.truncation_strategy == "end":
+                tokens = self.tokenizer.encode(optimized_text)
+                end_tokens = tokens[-self.config.max_tokens:] if len(tokens) > self.config.max_tokens else tokens
+                optimized_text = self.tokenizer.decode(end_tokens)
+            else:
+                optimized_text = self.force_truncate_to_token_limit(optimized_text)
             
         return optimized_text
     
@@ -334,7 +391,7 @@ class PromptManager:
 
     def extract_article_knowledge(self, article_text: str, 
                                 focus_areas: List[str] = None,
-                                max_tokens: int = 1000) -> str:
+                                max_tokens: int = 400) -> str:
         """
         Extract key knowledge, facts and relevant information from news articles.
         
@@ -418,6 +475,6 @@ class PromptManager:
         # Add a note if we've significantly reduced the content
         original_tokens = self.count_tokens(article_text)
         if token_count < original_tokens * 0.5:
-            result += f"\n\n[Note: This is a condensed extract of key information from an article of {original_tokens} tokens]"
+            result += f"\n\n[Note: This is a condensed extract an article of {original_tokens} tokens]"
             
         return result 

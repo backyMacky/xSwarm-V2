@@ -108,6 +108,8 @@ load_dotenv()
 @dataclass
 class Config:
     """Configuration settings"""
+    PROJECT_ROOT: str = field(default_factory=lambda: os.path.abspath(os.path.dirname(os.path.dirname(__file__))))
+    
     OPENAI_API_KEY: str = os.getenv(
         'OPENAI_API_KEY',
         'your-openAI-key'

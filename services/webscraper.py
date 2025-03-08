@@ -11,6 +11,7 @@ from typing import List, Tuple, Dict, Optional
 import requests
 from bs4 import BeautifulSoup
 import random
+import asyncio
 
 import logging
 logger = logging.getLogger(__name__)
@@ -42,6 +43,8 @@ class WebScraper:
         max_workers (int): Maximum number of worker threads for parallel processing.
         lock (threading.RLock): Reentrant lock for thread-safe operations.
         _default_method (str):  The default scraping method to use ('beautifulsoup', 'selenium', 'playwright').
+        _executor (ThreadPoolExecutor): Executor for parallel processing.
+        progress_tracker (ProgressMonitor): Optional progress monitor for tracking async operations.
 
     """
 
@@ -51,69 +54,59 @@ class WebScraper:
 
     def __init__(self, config):
         """
-        Initializes the WebScraper with configuration settings, sets up directories, logging, and cache.
+        Initialize the WebScraper with the given configuration.
 
         Args:
-            config (object): Configuration object with scraper settings.  Should have attributes like:
-                SCRAPER_MAX_WORKERS (int): Max concurrent workers. Defaults to 5.
-                SCRAPER_USER_AGENTS (list): List of user agents to randomly choose from.
-                SCRAPER_RATE_LIMIT_DELAY (float):  Delay in seconds between requests to the same domain.
-                SCRAPER_MIN_CONTENT_LENGTH (int):  Minimum length of extracted content.
-                SCRAPER_MAX_SPECIAL_CHAR_RATIO (float):  Maximum ratio of special characters to total characters.
-                SCRAPER_MIN_AVG_WORD_LENGTH (float):  Minimum average word length.
-                SCRAPER_MAX_AVG_WORD_LENGTH (float): Maximum average word length.
-                SCRAPER_EXCERPT_LENGTH (int):  Maximum length of extracted excerpts.
-                SCRAPER_BLOCKED_DOMAINS (list):  List of domains to block.
-                SCRAPER_TRUSTED_DOMAINS (list): List of trusted domains.
-                GOOGLE_API_KEY (str): Google Custom Search API key.
-                GOOGLE_SEARCH_ENGINE_ID (str): Google Custom Search Engine ID.
-
+            config: Configuration object containing API keys, settings, etc.
         """
         self.config = config
         self.domain_cache = DomainCache(config)
-
-        self.cache = {}  # In-memory cache,  OK. Kept from original code
-        self.domain_last_access = {}  # Tracks last access time for each domain. OK. Kept from original code.
-
-        # Create logs and cache directories, OK. Kept
-        self.logs_dir = 'scraper_logs'
-        self.cache_dir = 'scraper_cache'
-        for directory in [self.logs_dir, self.cache_dir]:
-            if not os.path.exists(directory):
-                os.makedirs(directory)
-
-        # Initialize logging, OK. Kept.
-        timestamp = datetime.now().strftime('%Y%m%d_%H%m%S')
-        self.log_file = os.path.join(self.logs_dir, f'scraper_log_{timestamp}.txt')
-        self.cache_file = os.path.join(self.logs_dir, f'cache_info_{timestamp}.json')
-
-        # Cache index, OK. Kept
-        self.cache_index_file = os.path.join(self.cache_dir, 'cache_index.json')
+        self.cache = {}
+        self.domain_last_access = {}
+        
+        # Set up directories - with fallback if PROJECT_ROOT is not defined
+        project_root = getattr(config, 'PROJECT_ROOT', os.path.abspath(os.path.dirname(os.path.dirname(__file__))))
+        self.logs_dir = os.path.join(project_root, "logs")
+        self.cache_dir = os.path.join(project_root, "cache", "web")
+        os.makedirs(self.logs_dir, exist_ok=True)
+        os.makedirs(self.cache_dir, exist_ok=True)
+        
+        # Set up log file
+        timestamp = datetime.now().strftime("%Y%m%d")
+        self.log_file = os.path.join(self.logs_dir, f"webscraper_{timestamp}.log")
+        
+        # Set up cache files
+        self.cache_file = os.path.join(self.cache_dir, "webscraper_cache.json")
+        self.cache_index_file = os.path.join(self.cache_dir, "webscraper_cache_index.json")
         self.cache_index = self._load_cache_index()
-
-        # Set up logging, OK. Kept.
-        self.logger = logging.getLogger(__name__)
-        file_handler = logging.FileHandler(self.log_file, encoding='utf-8')
-        file_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+        
+        # Configure logging
+        self.logger = logging.getLogger("webscraper")
+        self.logger.setLevel(logging.INFO)
+        
+        # File handler
+        file_handler = logging.FileHandler(self.log_file)
+        file_handler.setLevel(logging.INFO)
+        file_format = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+        file_handler.setFormatter(file_format)
         self.logger.addHandler(file_handler)
-
-        # Initialize results storage, OK. Kept.
+        
+        # Statistics
         self.results = {
-            'pages_scraped': 0,
-            'errors': 0,
-            'keywords': defaultdict(float),  # Use defaultdict for easier keyword scoring, OK.
-            'url_data': {}
+            "pages_processed": 0,
+            "errors": 0,
+            "keywords": {},
+            "recent_errors": []
         }
-
-        # Add parallel processing configuration, OK. Kept
-        self.max_workers = getattr(config, 'SCRAPER_MAX_WORKERS', 5)  # Default to 5 workers
-
-        # Add threading lock for thread safety, OK. Kept
-        self.lock = threading.RLock()  # Use RLock for reentrancy
-
-        # Default scraping method, NEW, but added correctly.
+        
+        # Concurrency settings
+        self.max_workers = config.WEB_MAX_WORKERS if hasattr(config, 'WEB_MAX_WORKERS') else 5
+        self.lock = threading.RLock()
         self._default_method = self.METHOD_BEAUTIFULSOUP
-
+        self._executor = ThreadPoolExecutor(max_workers=self.max_workers)
+        
+        # Progress tracking
+        self.progress_tracker = None
 
     def set_default_method(self, method: str):
         """Sets the default scraping method."""
@@ -252,7 +245,7 @@ class WebScraper:
                 for url in self.cache_index['urls']
                 if os.path.exists(self.get_cache_path(url))  # Use get_cache_path
             ) / (1024 * 1024),
-            'total_pages_scraped': self.results['pages_scraped'],
+            'total_pages_scraped': self.results['pages_processed'],
             'total_errors': self.results['errors'],
             'last_updated': self.cache_index['metadata']['last_updated'],
             'total_entries': self.cache_index['metadata']['total_entries']
@@ -591,7 +584,7 @@ class WebScraper:
 
             # Update metrics
             with self.lock:  # Protect shared resource
-                self.results['pages_scraped'] += 1
+                self.results['pages_processed'] += 1
             self.logger.info(f"Successfully scraped {url}")
             return formatted_content
 
@@ -708,89 +701,217 @@ class WebScraper:
         except Exception as e:
             self.logger.error(f"Google search error: {str(e)}")
             return []
-    def gather_articles_parallel(self, query: str, limit: int = 5, method: Optional[str] = None) -> List[str]:
-        """
-        Gather and analyze articles from multiple sources in parallel using ThreadPoolExecutor.
 
+    def set_progress_tracker(self, progress_tracker):
+        """
+        Sets a progress tracker for monitoring async operations.
+        
         Args:
-            query (str): The search query.
-            limit (int, optional): The maximum number of articles to gather. Defaults to 5.
-            method (str, optional):  The scraping method to use.  Overrides the default if provided.
-
-        Returns:
-            List[str]: A list of formatted article contents.
+            progress_tracker (ProgressMonitor): An instance of ProgressMonitor
         """
-        # OK. Kept most of function and docstrings.  Added method parameter and handling.
-        self.logger.info(f"Starting parallel article gathering for query: '{query}'")
+        self.progress_tracker = progress_tracker
 
-        # Get search results first
-        search_results = self.google_search(query, limit=limit)
-
-        if not search_results:
-            self.logger.info("No search results found. Skipping parallel article gathering.")
-            return []
-
-        # Track trusted and general counts
-        trusted_count = 0
-        general_count = 0
-        articles = []
-
-        # Define worker function for parallel execution
-        def scrape_worker(result):
-            nonlocal trusted_count, general_count  # Access outer scope variables
-            content = self.scrape_url(result['url'], query, method=method)  # Pass method to scrape_url
-            if content:
-                with self.lock:  # Thread safety for shared counters
-                    if result['trusted']:
-                        trusted_count += 1
-                    else:
-                        general_count += 1
-                return content  # Return content if successful
-            return None  # Return None if scraping failed
-
-        # Use ThreadPoolExecutor for parallel processing
-        with ThreadPoolExecutor(max_workers=max(1, min(self.max_workers, len(search_results)))) as executor:
-            # Map the worker function to all search results
-            future_to_url = {executor.submit(scrape_worker, result): result for result in search_results}
-
-            # Collect results as they complete
-            for future in concurrent.futures.as_completed(future_to_url):
-                try:
-                    content = future.result()  # Get the result (or exception)
-                    if content:
-                        articles.append(content)
-                        # Stop if we've reached the limit
-                        if len(articles) >= limit:
-                            # Cancel remaining futures
-                            for f in future_to_url:
-                                if not f.done():
-                                    f.cancel()
-                            break  # Exit the loop
-                except Exception as e:
-                    self.logger.error(f"Error in worker thread: {str(e)}")
-
-        if articles:
-             self.logger.info(f"Parallel collection complete: {trusted_count} trusted and {general_count} general articles") # Log
-             self._save_cache_info() # Save
-
-        return articles
-
-    # Original method for backward compatibility.  Kept.
-    def gather_articles(self, query: str, limit: int = 5, method: Optional[str] = None) -> List[str]:
+    async def gather_articles_async(self, query: str, limit: int = 5, method: Optional[str] = None) -> List[str]:
         """
-        Gather and analyze articles from multiple sources.
-        Maintains the original interface but uses parallel processing internally.
-
+        Asynchronous version of gather_articles that uses asyncio for better performance.
+        
         Args:
-            query (str): Search query
-            limit (int, optional): Maximum number of articles to gather. Defaults to 5.
-            method (str, optional):  The scraping method to use.
-
+            query (str): The search query
+            limit (int, optional): Maximum number of articles. Defaults to 5.
+            method (str, optional): The scraping method to use
+            
         Returns:
             List[str]: List of formatted article contents
         """
-        # Delegate to the parallel version, passing the method
-        return self.gather_articles_parallel(query, limit, method)
+        self.logger.info(f"Starting async article gathering for query: '{query}'")
+        
+        # Create task ID if progress_tracker is available
+        search_task_id = None
+        if self.progress_tracker:
+            search_task_id = self.progress_tracker.start_async_task(
+                "Web Search", 
+                f"Searching web for: '{query}'"
+            )
+        
+        try:
+            # Get search results first
+            loop = asyncio.get_event_loop()
+            try:
+                search_results = await asyncio.wait_for(
+                    loop.run_in_executor(
+                        self._executor,
+                        self.google_search,
+                        query,
+                        limit
+                    ),
+                    timeout=30  # 30 second timeout for search
+                )
+                
+                # Update progress
+                if self.progress_tracker and search_task_id:
+                    self.progress_tracker.update_async_task(
+                        search_task_id, 
+                        progress=50,
+                        message=f"Found {len(search_results)} search results"
+                    )
+                
+            except asyncio.TimeoutError:
+                self.logger.error(f"Search timed out for query '{query}'")
+                if self.progress_tracker and search_task_id:
+                    self.progress_tracker.complete_async_task(
+                        search_task_id,
+                        error="Search timed out"
+                    )
+                return []
+            except Exception as search_err:
+                self.logger.error(f"Error during search for query '{query}': {str(search_err)}", exc_info=True)
+                if self.progress_tracker and search_task_id:
+                    self.progress_tracker.complete_async_task(
+                        search_task_id,
+                        error=f"Search error: {str(search_err)}"
+                    )
+                return []
+            
+            if not search_results:
+                self.logger.info("No search results found")
+                if self.progress_tracker and search_task_id:
+                    self.progress_tracker.complete_async_task(
+                        search_task_id,
+                        message="No search results found"
+                    )
+                return []
+            
+            # Complete search task and start scraping task
+            if self.progress_tracker and search_task_id:
+                self.progress_tracker.complete_async_task(
+                    search_task_id,
+                    message=f"Completed search with {len(search_results)} results"
+                )
+            
+            # Create a scraping task
+            scrape_task_id = None
+            if self.progress_tracker:
+                scrape_task_id = self.progress_tracker.start_async_task(
+                    "Web Scraping",
+                    f"Scraping {len(search_results)} web pages"
+                )
+                
+            # Create tasks for parallel scraping
+            tasks = []
+            for result in search_results:
+                try:
+                    task = loop.run_in_executor(
+                        self._executor,
+                        self.scrape_url,
+                        result.get('link', ''),
+                        query,
+                        method
+                    )
+                    tasks.append(task)
+                except Exception as task_err:
+                    self.logger.error(f"Error creating task for {result.get('link', '')}: {str(task_err)}")
+            
+            # Run all tasks and collect results
+            try:
+                completed_tasks = 0
+                article_contents = []
+                
+                for future in asyncio.as_completed(tasks):
+                    try:
+                        content = await future
+                        if content and len(content) > 100:  # Only include substantial content
+                            article_contents.append(content)
+                        
+                        # Update progress periodically
+                        completed_tasks += 1
+                        if self.progress_tracker and scrape_task_id:
+                            progress_percentage = (completed_tasks / len(tasks)) * 100
+                            if completed_tasks % 2 == 0 or completed_tasks == len(tasks):  # Update every 2 tasks or at the end
+                                self.progress_tracker.update_async_task(
+                                    scrape_task_id,
+                                    progress=progress_percentage,
+                                    message=f"Scraped {completed_tasks}/{len(tasks)} web pages"
+                                )
+                    except Exception as future_err:
+                        self.logger.error(f"Error processing scrape result: {str(future_err)}")
+                
+                # Complete the scraping task
+                if self.progress_tracker and scrape_task_id:
+                    self.progress_tracker.complete_async_task(
+                        scrape_task_id,
+                        message=f"Completed scraping {len(article_contents)} successful articles out of {len(tasks)} attempts"
+                    )
+                
+                self.logger.info(f"Completed async gathering of {len(article_contents)} articles")
+                return article_contents
+            
+            except Exception as gather_err:
+                self.logger.error(f"Error during article gathering: {str(gather_err)}")
+                if self.progress_tracker and scrape_task_id:
+                    self.progress_tracker.complete_async_task(
+                        scrape_task_id,
+                        error=f"Scraping error: {str(gather_err)}"
+                    )
+                return []
+                
+        except Exception as e:
+            self.logger.error(f"Unexpected error in gather_articles_async: {str(e)}", exc_info=True)
+            if self.progress_tracker and search_task_id:
+                self.progress_tracker.complete_async_task(
+                    search_task_id,
+                    error=f"Unexpected error: {str(e)}"
+                )
+            return []
+
+    def gather_articles(self, query: str, limit: int = 5, method: Optional[str] = None) -> List[str]:
+        """
+        Synchronous wrapper for gather_articles_async.
+        Uses the default event loop to run the async version.
+        
+        Args:
+            query (str): Search query
+            limit (int, optional): Maximum number of articles. Defaults to 5.
+            method (str, optional): The scraping method to use
+            
+        Returns:
+            List[str]: List of formatted article contents
+        """
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                # If the loop is already running, we need to create a new one
+                # or handle it differently to avoid "This event loop is already running" error
+                self.logger.warning("Event loop is already running, using run_coroutine_threadsafe")
+                try:
+                    future = asyncio.run_coroutine_threadsafe(
+                        self.gather_articles_async(query, limit, method), 
+                        loop
+                    )
+                    return future.result(timeout=60)  # Wait up to 60 seconds for result
+                except concurrent.futures.TimeoutError:
+                    self.logger.error(f"Timeout while gathering articles for query: '{query}'")
+                    return []
+                except Exception as e:
+                    self.logger.error(f"Error in run_coroutine_threadsafe for query '{query}': {str(e)}", exc_info=True)
+                    return []
+            else:
+                # Normal case - run the coroutine in the current loop
+                return loop.run_until_complete(
+                    self.gather_articles_async(query, limit, method)
+                )
+        except RuntimeError:
+            # No event loop in current thread
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                return loop.run_until_complete(
+                    self.gather_articles_async(query, limit, method)
+                )
+            except Exception as e:
+                self.logger.error(f"Error gathering articles for query '{query}': {str(e)}", exc_info=True)
+                return []
+            finally:
+                loop.close()
 
     def _save_cache_info(self):
         """Save detailed cache information to `self.cache_file`."""

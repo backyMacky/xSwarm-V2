@@ -33,6 +33,9 @@ Usage:
 
 from core import *
 import logging
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+
 logger = logging.getLogger(__name__)
 
 class FinancialDataRetriever:
@@ -42,6 +45,7 @@ class FinancialDataRetriever:
         self.cache_dir = 'financial_cache'
         self.logger = logging.getLogger(__name__)
         self.cache_duration = timedelta(hours=12)
+        self._executor = ThreadPoolExecutor(max_workers=5)
 
         # Create cache directory if it doesn't exist
         if not os.path.exists(self.cache_dir):
@@ -331,19 +335,14 @@ class FinancialDataRetriever:
             avg_sentiment = sum(sentiment_scores) / len(sentiment_scores)
             self.logger.info(f"\nAverage sentiment score: {avg_sentiment:.2f}")
     
-    def get_financial_metrics(self, focus_area: str) -> Dict:
+    async def get_financial_metrics_async(self, focus_area: str) -> Dict:
         """
-        Guru-level implementation of financial metrics retrieval with advanced patterns:
-        - Early returns for clear flow control
-        - Context management for API state
-        - Comprehensive error boundaries
-        - Smart data enrichment
-        - Intelligent caching patterns
-        - Robust error recovery
-    
+        Asynchronous version of get_financial_metrics with improved error handling,
+        timeouts, and progress tracking.
+        
         Args:
             focus_area (str): Area to analyze (ticker, company, sector, or topic)
-    
+            
         Returns:
             Dict: Rich financial analysis with multi-layer insights
         """
@@ -352,47 +351,197 @@ class FinancialDataRetriever:
             'timestamp': datetime.now().isoformat(),
             'focus_area': focus_area,
             'retrieval_attempts': 0,
-            'cache_hits': 0
+            'cache_hits': 0,
+            'errors': []
         }
 
-        # Early return for empty input with safe fallback
-        if not focus_area or not focus_area.strip():
-            return {
-                'status': 'no_data',
-                'focus_area': focus_area,
-                'data': {},
-                'timestamp': analysis_context['timestamp']
-            }
-
         try:
-            # Step 1: Smart Ticker Analysis with Early Return
-            if self.is_ticker(focus_area):
-                result = self._process_ticker_data(focus_area.upper(), analysis_context)
-                return result if result else {
-                    'status': 'partial',
-                    'focus_area': focus_area,
-                    'data': {},
-                    'timestamp': analysis_context['timestamp']
+            # Step 1: Check cache first
+            cache_key = f"financial_metrics_{focus_area}"
+            cached_data = await asyncio.to_thread(
+                self._load_from_cache,
+                self._get_cache_path(cache_key)
+            )
+            
+            if cached_data:
+                analysis_context['cache_hits'] += 1
+                return cached_data
+
+            # Step 2: Process based on input type with timeout
+            async with asyncio.timeout(60):  # 1 minute timeout for processing
+                if self.is_ticker(focus_area):
+                    result = await self._process_ticker_data_async(
+                        focus_area.upper(),
+                        analysis_context
+                    )
+                else:
+                    result = await self._process_company_or_sector_data_async(
+                        focus_area,
+                        analysis_context
+                    )
+
+            # Step 3: Cache successful results
+            if result and result.get('status') == 'success':
+                await asyncio.to_thread(
+                    self._save_to_cache,
+                    self._get_cache_path(cache_key),
+                    result
+                )
+
+            return result
+
+        except TimeoutError:
+            error_msg = f"Timeout while processing financial data for {focus_area}"
+            logger.error(error_msg)
+            analysis_context['errors'].append(error_msg)
+            return self._create_error_response(error_msg, analysis_context)
+        except Exception as e:
+            error_msg = f"Error in financial analysis: {str(e)}"
+            logger.error(error_msg)
+            analysis_context['errors'].append(error_msg)
+            return self._create_error_response(str(e), analysis_context)
+
+    async def _process_ticker_data_async(self, ticker: str, context: Dict) -> Dict:
+        """Process ticker data asynchronously with retries."""
+        retries = 3
+        backoff = 1
+
+        for attempt in range(retries):
+            try:
+                # Step 1: Get company overview
+                async with asyncio.timeout(30):
+                    company_data = await asyncio.to_thread(
+                        self.get_company_overview,
+                        ticker
+                    )
+                    if not company_data or 'Symbol' not in company_data:
+                        raise ValueError(f"Invalid company data for ticker: {ticker}")
+
+                # Step 2: Get sector data
+                sector = company_data.get('Sector')
+                if sector:
+                    async with asyncio.timeout(30):
+                        sector_data = await asyncio.to_thread(
+                            self.get_sector_performance,
+                            sector
+                        )
+                        company_data['sector_performance'] = sector_data
+
+                # Step 3: Get news sentiment
+                async with asyncio.timeout(30):
+                    news_data = await asyncio.to_thread(
+                        self.get_news_sentiment,
+                        [ticker]
+                    )
+                    company_data['news_sentiment'] = news_data
+
+                return {
+                    'status': 'success',
+                    'focus_area': ticker,
+                    'analysis_type': 'company',
+                    'data': company_data,
+                    'timestamp': context['timestamp'],
+                    'retrieval_metrics': {
+                        'attempts': attempt + 1,
+                        'cache_hits': context['cache_hits']
+                    }
                 }
 
-            # Step 2: Company Search with Fallback Chain
-            result = self._process_company_or_sector_data(focus_area, analysis_context)
-            return result if result else {
-                'status': 'partial',
-                'focus_area': focus_area,
-                'data': {},
-                'timestamp': analysis_context['timestamp']
-            }
+            except TimeoutError:
+                if attempt == retries - 1:
+                    raise
+                await asyncio.sleep(backoff)
+                backoff *= 2
+            except Exception as e:
+                if attempt == retries - 1:
+                    raise
+                logger.warning(f"Ticker processing attempt {attempt + 1} failed: {str(e)}")
+                await asyncio.sleep(backoff)
+                backoff *= 2
 
-        except Exception as e:
-            self.logger.warning(f"Non-critical error in financial analysis: {str(e)}")
-            return {
-                'status': 'partial',
-                'focus_area': focus_area,
-                'data': {},
-                'timestamp': analysis_context['timestamp'],
-                'message': str(e)
-            }
+    async def _process_company_or_sector_data_async(self, focus_area: str, context: Dict) -> Dict:
+        """Process company or sector data asynchronously with retries."""
+        retries = 3
+        backoff = 1
+
+        for attempt in range(retries):
+            try:
+                # Step 1: Try company search
+                async with asyncio.timeout(30):
+                    symbol = await asyncio.to_thread(
+                        self.search_company,
+                        focus_area
+                    )
+                    if symbol:
+                        return await self._process_ticker_data_async(symbol, context)
+
+                # Step 2: Try sector analysis
+                try:
+                    async with asyncio.timeout(30):
+                        sector_data = await asyncio.to_thread(
+                            self.get_sector_performance,
+                            focus_area
+                        )
+                        return {
+                            'status': 'success',
+                            'focus_area': focus_area,
+                            'analysis_type': 'sector',
+                            'data': sector_data,
+                            'timestamp': context['timestamp']
+                        }
+                except ValueError:
+                    pass
+
+                # Step 3: Handle as topic with news sentiment
+                async with asyncio.timeout(30):
+                    news_data = await asyncio.to_thread(
+                        self.get_news_sentiment,
+                        [focus_area]
+                    )
+                    return {
+                        'status': 'success',
+                        'focus_area': focus_area,
+                        'analysis_type': 'topic',
+                        'data': {'news_sentiment': news_data},
+                        'timestamp': context['timestamp']
+                    }
+
+            except TimeoutError:
+                if attempt == retries - 1:
+                    raise
+                await asyncio.sleep(backoff)
+                backoff *= 2
+            except Exception as e:
+                if attempt == retries - 1:
+                    raise
+                logger.warning(f"Processing attempt {attempt + 1} failed: {str(e)}")
+                await asyncio.sleep(backoff)
+                backoff *= 2
+
+    def get_financial_metrics(self, focus_area: str) -> Dict:
+        """
+        Synchronous wrapper for get_financial_metrics_async.
+        Uses the default event loop to run the async version.
+        
+        Args:
+            focus_area (str): Area to analyze
+            
+        Returns:
+            Dict: Financial analysis results
+        """
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            
+        try:
+            return loop.run_until_complete(
+                self.get_financial_metrics_async(focus_area)
+            )
+        finally:
+            if not loop.is_running():
+                loop.close()
 
     def _create_error_response(self, error_msg: str, context: Dict) -> Dict:
         """Creates standardized error response with context preservation."""
@@ -403,161 +552,3 @@ class FinancialDataRetriever:
             'timestamp': context['timestamp'],
             'context': {k: v for k, v in context.items() if k not in ('timestamp', 'focus_area')}
         }
-
-    def _process_ticker_data(self, ticker: str, context: Dict) -> Dict:
-        """
-        Process known ticker symbols with enriched data and error recovery.
-        Uses context for state management.
-        """
-        try:
-            # Get company overview with cache awareness
-            company_data = self.get_company_overview(ticker)
-            if not company_data or 'Symbol' not in company_data:
-                return self._create_error_response(
-                    f"Invalid company data for ticker: {ticker}", 
-                    context
-                )
-
-            # Enrich with sector data
-            enriched_data = self._enrich_company_data(company_data, context)
-        
-            # Add news sentiment
-            final_data = self._add_news_context(
-                enriched_data,
-                [ticker],
-                context
-            )
-
-            return {
-                'status': 'success',
-                'focus_area': ticker,
-                'analysis_type': 'company',
-                'financial_data': final_data['company'],
-                'supplementary_data': final_data.get('sector', {}),
-                'news_context': final_data.get('news', {}),
-                'timestamp': context['timestamp'],
-                'retrieval_metrics': {
-                    'attempts': context['retrieval_attempts'],
-                    'cache_hits': context['cache_hits']
-                }
-            }
-
-        except Exception as e:
-            self.logger.error(f"Error processing ticker {ticker}: {str(e)}")
-            return self._create_error_response(str(e), context)
-
-    def _process_company_or_sector_data(self, focus_area: str, context: Dict) -> Dict:
-        """
-        Smart processing of company names or sectors with automatic classification.
-        Implements fallback chain: company -> sector -> topic
-        """
-        try:
-            # Try company search first
-            symbol = self.search_company(focus_area)
-            if symbol:
-                context['retrieval_attempts'] += 1
-                return self._process_ticker_data(symbol, context)
-
-            # Try sector analysis
-            try:
-                sector_data = self.get_sector_performance(focus_area)
-                if sector_data:
-                    context['retrieval_attempts'] += 1
-                    enriched_sector_data = self._add_news_context(
-                        {'sector': sector_data},
-                        [focus_area],
-                        context
-                    )
-                
-                    return {
-                        'status': 'success',
-                        'focus_area': focus_area,
-                        'analysis_type': 'sector',
-                        'financial_data': enriched_sector_data['sector'],
-                        'news_context': enriched_sector_data.get('news', {}),
-                        'timestamp': context['timestamp'],
-                        'retrieval_metrics': {
-                            'attempts': context['retrieval_attempts'],
-                            'cache_hits': context['cache_hits']
-                        }
-                    }
-            except ValueError:
-                # Fall through to topic handling
-                pass
-
-            # Handle as topic
-            topic_data = self._add_news_context(
-                {'topic': focus_area},
-                [focus_area],
-                context
-            )
-        
-            return {
-                'status': 'success',
-                'focus_area': focus_area,
-                'analysis_type': 'topic',
-                'news_context': topic_data.get('news', {}),
-                'timestamp': context['timestamp'],
-                'retrieval_metrics': {
-                    'attempts': context['retrieval_attempts'],
-                    'cache_hits': context['cache_hits']
-                }
-            }
-
-        except Exception as e:
-            self.logger.error(f"Error processing {focus_area}: {str(e)}")
-            return self._create_error_response(str(e), context)
-
-    def _enrich_company_data(self, company_data: Dict, context: Dict) -> Dict:
-        """
-        Enriches company data with sector context and performance metrics.
-        Uses smart caching and error recovery.
-        """
-        enriched_data = {'company': company_data}
-        context['retrieval_attempts'] += 1
-
-        # Add sector context if available
-        sector = company_data.get('Sector')
-        if sector:
-            try:
-                sector_data = self.get_sector_performance(sector)
-                enriched_data['sector'] = sector_data
-                context['retrieval_attempts'] += 1
-            except Exception as e:
-                self.logger.warning(f"Could not get sector data for {sector}: {str(e)}")
-                enriched_data['sector'] = {'error': str(e)}
-
-        return enriched_data
-
-    def _add_news_context(self, existing_data: Dict, focus_areas: List[str], context: Dict) -> Dict:
-        """
-        Adds news sentiment context with smart throttling and caching.
-        Preserves existing data while adding news layer.
-        """
-        # need to add NEWS CONTEXT into logging
-
-        try:
-            time_from = (datetime.utcnow() - timedelta(days=30)).strftime('%Y%m%dT%H%M')
-            time_to = datetime.utcnow().strftime('%Y%m%dT%H%M')
-        
-            news_data = self.get_news_sentiment(
-                focus_areas=focus_areas,
-                time_from=time_from,
-                time_to=time_to,
-                sort='RELEVANCE',
-                limit=5
-            )
-        
-            if news_data and 'feed' in news_data:
-                existing_data['news'] = {
-                    'articles': news_data['feed'],
-                    'timestamp': datetime.now().isoformat(),
-                    'source_count': len(news_data['feed'])
-                }
-            context['retrieval_attempts'] += 1
-        
-        except Exception as e:
-            self.logger.warning(f"News retrieval error: {str(e)}")
-            existing_data['news'] = {'error': str(e)}
-    
-        return existing_data

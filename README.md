@@ -47,6 +47,9 @@ The platform combines web scraping, financial data analysis, OpenAI's GPT models
 - **Agent Management Dashboard** - Administrative interface to manage, update, and create custom agents
 - **Monitoring & Logging** - Comprehensive activity tracking, logs, and system monitoring
 - **Cross-Domain Knowledge** - Validation and synthesis of information across web, financial, and agent knowledge domains
+- **Unified State Management** - Centralized state tracking and caching for improved performance
+- **Advanced Content Sanitization** - Robust HTML sanitization with fallback mechanisms for content security
+- **Automatic Documentation Generation** - Self-documenting API features with caching for efficiency
 
 ## 🏗 Architecture
 
@@ -289,12 +292,14 @@ graph TB
         Config["Configuration System"]
         Auth["Authentication"]
         Cache["Cache Manager"]
+        State["State Manager"]
     end
     
     subgraph Communication["Communication Layer"]
         WebSockets["WebSocket Server"]
         REST["REST API"]
         Progress["Progress Monitor"]
+        Events["Unified Event System"]
     end
     
     subgraph Intelligence["Intelligence Services"]
@@ -302,6 +307,7 @@ graph TB
         KA["Keyword Analyzer"]
         WS["Web Scraper"]
         FDR["Financial Data Retriever"]
+        Content["Content Processors"]
     end
     
     subgraph UI["User Interface"]
@@ -320,15 +326,19 @@ graph TB
     Config -.-> FDR
     
     WebSockets -.-> Progress
+    Progress -.-> Events
+    
+    State -.-> Cache
+    State -.-> Content
     
     classDef core fill:#e1bee7,stroke:#8e24aa,stroke-width:2px
     classDef comm fill:#bbdefb,stroke:#1976d2,stroke-width:2px
     classDef intel fill:#c8e6c9,stroke:#388e3c,stroke-width:2px
     classDef frontend fill:#ffecb3,stroke:#ffa000,stroke-width:2px
     
-    class Config,Auth,Cache core
-    class WebSockets,REST,Progress comm
-    class AF,KA,WS,FDR intel
+    class Config,Auth,Cache,State core
+    class WebSockets,REST,Progress,Events comm
+    class AF,KA,WS,FDR,Content intel
     class Dashboard,AgentMgmt,Monitor,DomainMgmt frontend
 ```
 
@@ -1044,16 +1054,55 @@ graph TD
     class Output output;
 ```
 
-**Features:**
-- Tables with responsive styling
-- Code blocks with syntax highlighting
-- Nested lists with proper indentation
-- Blockquotes with styling
-- Table of contents generation
-- Smart typography replacements
-- Custom attribute lists
+### Content Sanitization
 
-These utilities ensure consistent text handling and presentation throughout the application.
+The system includes robust HTML content sanitization:
+
+```mermaid
+graph TD
+    Input[HTML Content] --> Cache{Cache Check}
+    Cache -->|Hit| Return[Return Cached]
+    Cache -->|Miss| Process[Process Content]
+    
+    Process --> DOM[Parse DOM]
+    DOM --> Filter[Filter Elements]
+    Filter --> Clean[Clean Attributes]
+    Clean --> Store[Store in Cache]
+    Store --> Output[Return Clean HTML]
+    
+    Process -->|Error| Fallback[Basic Escaping]
+    Fallback --> Store
+    
+    classDef input fill:#bbdefb,stroke:#1976d2,stroke-width:2px;
+    classDef process fill:#c8e6c9,stroke:#388e3c,stroke-width:2px;
+    classDef cache fill:#e1bee7,stroke:#8e24aa,stroke-width:2px;
+    classDef output fill:#ffecb3,stroke:#ffa000,stroke-width:2px;
+    
+    class Input,Output output;
+    class Process,DOM,Filter,Clean,Fallback process;
+    class Cache,Store cache;
+    class Return output;
+```
+
+### Business Analyzer Core
+
+The `BusinessAnalyzer` class is the central orchestration component that:
+
+- Manages agent collaboration through the `setup_agents` and related methods
+- Handles web content retrieval and processing with `gather_web_articles`
+- Provides content security through sanitization functions
+- Generates documentation with the `generate_api_documentation` method
+- Implements unified caching strategies for improved performance
+- Orchestrates the entire analysis process via the `run_analysis` method
+
+Recent enhancements include:
+- Unified state management for tracking analysis progress
+- Improved content sanitization with robust error handling
+- Consolidated caching strategy for DOM parsing and template rendering
+- Automatic API documentation generation with cached results
+- Unified event system for logging and progress monitoring
+
+These utilities ensure consistent handling of data and presentation throughout the application.
 
 ---
 
