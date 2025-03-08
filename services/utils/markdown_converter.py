@@ -1,3 +1,30 @@
+"""
+Module: markdown_converter.py
+
+Overview:
+This utility module provides functions for converting markdown text to HTML with advanced 
+formatting options and Tailwind CSS styling. It's designed to produce visually appealing,
+consistently styled content for the AI Business Analyzer Pro platform's web interface.
+
+The module handles various markdown features including:
+- Standard markdown elements (headings, paragraphs, bold, italic, etc.)
+- Tables with responsive styling
+- Code blocks with syntax highlighting
+- Nested lists with proper indentation
+- Blockquotes with styling
+- Table of contents generation
+- Smart typography replacements
+- Custom attribute lists
+
+Integration points:
+- Used by agent response formatters to convert markdown outputs to styled HTML
+- Leveraged by the web interface to display formatted analysis results
+- Applied to documentation display throughout the application
+
+The enhanced HTML output includes accessibility features, responsive design elements,
+and consistent styling that matches the application's design system.
+"""
+
 from core import *
 
 def markdown_to_html(markdown_text: str, add_container: bool = True) -> str:

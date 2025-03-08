@@ -28,6 +28,7 @@
 - [API Documentation](#-api-documentation)
 - [Contributing](#-contributing)
 - [License](#-license)
+- [Utility Modules](#-utility-modules)
 
 ## 🔍 Overview
 
@@ -256,7 +257,7 @@ ai-business-analyzer/
 ├── services/                 # Service integrations
 │   ├── domain_cache.py       # Domain-aware caching system
 │   ├── financial_data_retriever.py # Financial data service
-│   ├── keyword_analyzer.py   # Text analysis service
+│   ├── keyword_analyzer.py   # Text analysis and keyword extraction service
 │   ├── openai_assistant.py   # OpenAI API integration
 │   └── webscraper.py         # Web content retrieval
 ├── analysis/                 # Analysis components
@@ -330,6 +331,45 @@ graph TB
     class AF,KA,WS,FDR intel
     class Dashboard,AgentMgmt,Monitor,DomainMgmt frontend
 ```
+
+### Keyword Analyzer
+
+The `KeywordAnalyzer` class provides sophisticated text analysis and keyword extraction capabilities:
+
+```mermaid
+graph TB
+    Text[Text Input] --> Preprocess[Text Preprocessing]
+    Preprocess --> Method{Extraction Method}
+    Method -- Traditional --> NLP[NLTK-based Extraction]
+    Method -- Chat --> GPT[OpenAI GPT-based Extraction]
+    Method -- Combined --> Both[Traditional + Chat]
+    NLP --> Score[Keyword Scoring]
+    GPT --> Valid[Validation]
+    Both --> Merge[Merge Results]
+    Score --> Results[Final Keywords]
+    Valid --> Results
+    Merge --> Results
+    
+    classDef process fill:#f9f7f7,stroke:#333,stroke-width:1px;
+    classDef decision fill:#dbe2ef,stroke:#333,stroke-width:1px;
+    classDef output fill:#3f72af,stroke:#333,stroke-width:1px,color:white;
+    
+    class Text,Preprocess,NLP,GPT,Score,Valid,Merge process;
+    class Method decision;
+    class Results output;
+```
+
+**Key Features:**
+- **Multiple Extraction Methods**:
+  - Traditional: Uses NLTK for tokenization, stopword filtering, and frequency-based keyword scoring
+  - Chat-based: Leverages OpenAI API to extract contextually relevant keywords
+  - Combined: Merges traditional and chat-based results for optimal keyword selection
+- **Business-specific Patterns**: Boosts keywords relevant to business domains (industry, technology, metrics, etc.)
+- **Text Preprocessing**: Clean text, expand abbreviations, and normalize content
+- **Intent Analysis**: Provides additional insights like top themes, keyword density, and text statistics
+- **Context-Aware Extraction**: Optimizes keyword extraction based on analysis mode (project, negotiation, report, etc.)
+
+The `KeywordAnalyzer` is a critical component that powers semantic understanding throughout the system.
 
 ### Core Configuration System
 
@@ -711,215 +751,58 @@ librarian.enable_file_search()
 
 See `examples/vector_db_example.py` for a complete example of using the vector database connectors.
 
-## 🚀 Installation
-
-1. **Clone the repository:**
-
-```bash
-git clone https://github.com/your-org/ai-business-analyzer.git
-cd ai-business-analyzer
-```
-
-2. **Create and activate a virtual environment:**
-
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-3. **Install dependencies:**
-
-```bash
-pip install -r requirements.txt
-```
-
-4. **Set up environment variables:**
-
-Create a `.env` file with the required credentials and API keys:
-
-```
-OPENAI_API_KEY=your_openai_api_key
-GOOGLE_API_KEY=your_google_api_key
-GOOGLE_SEARCH_ENGINE_ID=your_search_engine_id
-FINANCIAL_API_KEY=your_financial_api_key
-SECRET_KEY=your_flask_secret_key
-ASSISTANT_ID=your_openai_assistant_id
-VECTOR_STORE_IDS=your_vector_store_ids
-```
-
-5. **Run the application:**
-
-```bash
-python app.py
-```
-
-The application will be available at `http://localhost:5000`.
-
-## ⚙️ Configuration
-
-The configuration system supports multiple levels of customization:
-
-### Environment Variables
-
-Core settings that should be set in the environment or `.env` file:
-
-- `OPENAI_API_KEY` - Your OpenAI API key
-- `MODEL` - The OpenAI model to use (default: "gpt-4o-mini")
-- `GOOGLE_API_KEY` - Google API key for web search
-- `GOOGLE_SEARCH_ENGINE_ID` - Custom Search Engine ID
-- `FINANCIAL_API_KEY` - Alpha Vantage API key for financial data
-
-### Runtime Settings
-
-Settings that can be changed during runtime:
-
-- Temperature (creativity level)
-- Maximum analysis rounds
-- Web search enablement
-- Financial API usage
-- Citation inclusion
-
-### Agent Configuration
-
-Agents are defined in `agents.json` with fields:
-
-- `name` - Unique agent identifier
-- `version` - Semantic version (e.g., "1.0")
-- `metadata` - Description, tags, capabilities
-- `system_message` - Agent's base instructions
-- `function_map` - Available specialized functions
-
 ## 🤖 Agent System
 
-The AI Business Analyzer uses a multi-agent approach where specialized agents collaborate on analysis tasks.
+The Agent System is a core component of the AI Business Analyzer Pro, orchestrating multiple AI agents to collaborate on business analysis tasks.
 
-### Agent Ecosystem
+### Agent Factory
 
-```mermaid
-mindmap
-  root((AI Agents))
-    Analysis
-      Keyword Analyst
-      Data Scientist
-      Librarian Agent
-    Business
-      Strategic Visionary
-      Risk Mitigator
-      Financial Agent
-    Legal & Ethics
-      Legal Advisor
-      Ethical Guardian
-    Cultural & Persuasive
-      Cultural Liaison
-      Persuasion Specialist
-    Negotiation
-      Deal Doctor
-      Leverage Guru
-      Time Tactician
-    Psychological
-      Mood Mapper
-      Success Sculptor
-      Motivation Machine
-```
+The `AgentFactory` class provides centralized management of AI agents:
 
-### Available Agents
+- Dynamic loading and validation of agent definitions from JSON configuration
+- Creation of agent instances with appropriate configuration
+- Management of agent versions and capabilities
+- Support for agent updates and specializations
 
-The system includes various agents with different expertise:
+### Librarian Agent
+
+The `LibrarianAgent` is a specialized research-focused agent that serves as the knowledge orchestrator within the multi-agent system:
 
 ```mermaid
 graph TD
-    KA[Keyword Analyst] --> KE[Key themes extraction]
-    WR[Web Researcher] --> WI[Web information gathering]
-    DS[Data Scientist] --> DA[Data analysis]
-    LA[Legal Advisor] --> LC[Legal considerations]
-    LB[Librarian Agent] --> MD[Metadata management]
-    SV[Strategic Visionary] --> LS[Long-term strategies]
-    RM[Risk Mitigator] --> RV[Risk identification]
-    EG[Ethical Guardian] --> EC[Ethical considerations]
-    CL[Cultural Liaison] --> CI[Cross-cultural insights]
-    PS[Persuasion Specialist] --> PM[Persuasive messaging]
+    Brief[Project Brief] --> BDQ[Break Down Questions]
+    BDQ --> Questions[Research Questions]
     
-    classDef analysis fill:#bbdefb,stroke:#2196f3,stroke-width:2px;
-    classDef strategy fill:#c8e6c9,stroke:#4caf50,stroke-width:2px;
-    classDef ethics fill:#e1bee7,stroke:#9c27b0,stroke-width:2px;
-    classDef cultural fill:#ffecb3,stroke:#ffc107,stroke-width:2px;
+    Questions --> Thread[Create Thread]
+    Thread --> ParallelProcess[Parallel Processing]
     
-    class KA,WR,DS,LB analysis
-    class SV,RM strategy
-    class LA,EG ethics
-    class CL,PS cultural
+    ParallelProcess --> VectorDB[Vector Database Search]
+    ParallelProcess --> OAIGPT[OpenAI Assistant]
+    
+    VectorDB --> Evidence[Evidence Collection]
+    OAIGPT --> Evidence
+    
+    Evidence --> Format[Format Response]
+    Format --> Citations[Add Citations]
+    Citations --> Final[Final Response]
+    
+    classDef process fill:#f9f7f7,stroke:#333,stroke-width:1px;
+    classDef resource fill:#dbe2ef,stroke:#333,stroke-width:1px;
+    classDef output fill:#3f72af,stroke:#333,stroke-width:1px,color:white;
+    
+    class Brief,BDQ,Questions,Thread,ParallelProcess,Format,Citations process;
+    class VectorDB,OAIGPT,Evidence resource;
+    class Final output;
 ```
 
-### Agent Communication
+**Key Capabilities:**
+- **Question Decomposition**: Breaks down complex briefs into focused research questions
+- **Vector Database Integration**: Interfaces with Weaviate and Airweave for semantic search
+- **Evidence-Based Responses**: Provides responses with proper citations and evidence
+- **Parallel Processing**: Efficiently processes multiple research questions simultaneously
+- **Metrics Tracking**: Monitors and logs the research process with detailed metrics
 
-Agents communicate through a structured conversation framework:
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant KA as Keyword Analyst
-    participant WR as Web Researcher
-    participant DS as Data Scientist
-    participant Agents as Other Agents
-    participant CA as Central Assistant
-    
-    User->>KA: Project Brief
-    KA->>KA: Extract Focus Areas
-    KA->>WR: Request Web Research
-    KA->>DS: Request Data Analysis
-    
-    par Web Research
-        WR->>WR: Search and Validate
-    and Data Analysis
-        DS->>DS: Analyze and Visualize
-    end
-    
-    WR-->>CA: Web Findings
-    DS-->>CA: Data Insights
-    
-    CA->>Agents: Request Specialized Analysis
-    Agents-->>CA: Domain-Specific Insights
-    
-    CA->>CA: Synthesize Findings
-    CA->>User: Final Analysis
-```
-
-### Custom Agents
-
-Create custom agents in the Agent Management interface by defining:
-
-```mermaid
-classDiagram
-    class CustomAgent {
-        +name: string
-        +version: string
-        +metadata: object
-        +system_message: string
-        +function_map: object
-    }
-    
-    class Metadata {
-        +description: string
-        +tags: string[]
-        +tasks: string[]
-        +capabilities: string[]
-    }
-    
-    class FunctionMap {
-        +function_name: Function
-    }
-    
-    class Function {
-        +description: string
-        +parameters: object
-        +return: string
-        +implementation: string
-    }
-    
-    CustomAgent *-- Metadata
-    CustomAgent *-- FunctionMap
-    FunctionMap *-- Function
-```
+The LibrarianAgent is central to the system's ability to conduct comprehensive research and provide evidence-backed business analysis.
 
 ## 🖥 User Interface
 
@@ -1126,6 +1009,51 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 ## 📄 License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
+
+## 🔧 Utility Modules
+
+The system includes several utility modules that provide essential functionality across different components:
+
+### Text Manipulation
+
+The `textmanipulation.py` module provides functions for processing and transforming text:
+
+- Extracting and processing lists from unstructured text
+- Converting markdown content to HTML with custom styling
+- Formatting agent names for consistent display in the UI
+- Handling special text patterns and structures
+
+### Markdown Conversion
+
+The `markdown_converter.py` module offers advanced markdown-to-HTML conversion:
+
+```mermaid
+graph TD
+    MD[Markdown Input] --> Parser[Markdown Parser]
+    Parser --> Elements[Parse Elements]
+    Elements --> Format[Apply Formatting]
+    Format --> Style[Add Tailwind Classes]
+    Style --> Output[HTML Output]
+    
+    classDef input fill:#bbdefb,stroke:#1976d2,stroke-width:2px;
+    classDef process fill:#e1bee7,stroke:#8e24aa,stroke-width:2px;
+    classDef output fill:#c8e6c9,stroke:#388e3c,stroke-width:2px;
+    
+    class MD input;
+    class Parser,Elements,Format,Style process;
+    class Output output;
+```
+
+**Features:**
+- Tables with responsive styling
+- Code blocks with syntax highlighting
+- Nested lists with proper indentation
+- Blockquotes with styling
+- Table of contents generation
+- Smart typography replacements
+- Custom attribute lists
+
+These utilities ensure consistent text handling and presentation throughout the application.
 
 ---
 

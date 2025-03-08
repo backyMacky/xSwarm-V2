@@ -1,3 +1,36 @@
+"""
+Module: librarian_agent.py
+
+Overview:
+This module implements the LibrarianAgent class, which extends autogen.AssistantAgent to provide 
+advanced research, knowledge retrieval, and analysis capabilities for the AI Business Analyzer platform.
+It serves as the primary agent responsible for gathering, analyzing, and synthesizing information 
+from multiple sources including vector databases, OpenAI assistants, and structured data.
+
+Key functionalities include:
+- Breaking down complex project briefs into focused research questions
+- Interfacing with vector databases (Weaviate, Airweave) for semantic search capabilities
+- Managing and querying OpenAI assistants for specialized knowledge processing
+- Handling citation tracking and evidence-based response generation
+- Parallelizing research queries for efficient information retrieval
+- Monitoring and logging the research process with detailed metrics
+- Processing and formatting responses with proper citation and evidence formatting
+
+The LibrarianAgent acts as a knowledge orchestrator within the multi-agent system, retrieving contextually
+relevant information that other specialized agents can use for business analysis, strategic planning,
+risk assessment, and more. It implements a sophisticated question decomposition approach that breaks
+complex inquiries into manageable sub-questions for more accurate and comprehensive responses.
+
+Integration points:
+- Leverages vector database connectors for semantic search capabilities
+- Interfaces with OpenAI's API for advanced language model interactions
+- Coordinates with other agents in the business analysis workflow
+- Provides structured, evidence-based responses with proper citations
+
+This agent is central to the system's ability to conduct comprehensive research and provide
+evidence-backed business analysis and recommendations.
+"""
+
 from core import *
 import logging
 logger = logging.getLogger(__name__)
@@ -28,10 +61,11 @@ class LibrarianAgent(autogen.AssistantAgent):
 
     Methods:
         enable_file_search(): Enables file search capabilities.
-        break_down_brief_to_questions(project_brief): Generates research questions from a project brief.
-        process_message(message): Processes incoming messages and generates responses.
-        search(query, vector_store_type, collection, limit, filter_dict): Searches vector stores.
-        query(question, context, vector_store_type, collection): Queries vector stores using RAG.
+        break_down_brief_to_questions(project_brief): Decomposes a complex brief into focused questions.
+        process_message(message): Processes an incoming message to provide a researched response.
+        search(query, vector_store_type, collection, limit, filter_dict): Searches vector databases.
+        query(question, context, vector_store_type, collection): Queries the agent with a specific question.
+        get_available_vector_stores(): Returns information about available vector stores.
     """
     
     def __init__(

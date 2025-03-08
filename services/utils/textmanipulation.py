@@ -1,3 +1,29 @@
+"""
+Module: textmanipulation.py
+
+Overview:
+This utility module provides a collection of functions for manipulating and transforming text
+in various formats. It's designed to handle text processing tasks throughout the AI Business
+Analyzer Pro platform, with a focus on content extraction, formatting, and presentation.
+
+Key functionalities include:
+- Extracting and processing lists from unstructured text
+- Converting markdown content to HTML with custom styling
+- Formatting agent names for consistent display in the UI
+- Handling special text patterns and structures
+- Supporting text transformation for various output formats
+
+The module serves as a central repository for text processing utilities that are used
+across different components of the system, ensuring consistent text handling and
+presentation throughout the application.
+
+Integration points:
+- Used by agents to structure their output
+- Leveraged by the UI components to format and display text
+- Applied in report generation for consistent formatting
+- Utilized in data export functions for various formats
+"""
+
 from core import *
 
 def _extract_lists_from_text(text: str) -> tuple[str, list]:

@@ -1,3 +1,36 @@
+"""
+Module: financial_data_retriever.py
+
+Overview:
+This module implements the FinancialDataRetriever class, which provides functionality to fetch, cache, 
+and analyze financial data from external APIs. It serves as a key component for financial intelligence
+in the AI Business Analyzer Pro platform.
+
+Key functionalities include:
+- Retrieving company overviews, financial metrics, and stock data using ticker symbols
+- Fetching sector performance data for industry-specific analysis
+- Analyzing news sentiment related to companies, sectors, or other financial entities
+- Intelligent caching system with time-based invalidation to minimize API calls
+- Error handling and graceful degradation when API services are unavailable
+- Enhanced contextual analysis by combining multiple data sources
+
+The class uses a combination of direct API queries and cached responses for efficiency, with
+cache invalidation based on configurable timeframes (default 12 hours). It supports 
+various financial data types including company fundamentals, market performance metrics,
+and news sentiment analysis.
+
+Integration points:
+- Works alongside the WebScraper to enrich web content with financial data
+- Provides data to the Agent System for financial reasoning in business analysis
+- Feeds the Business Analyzer with quantitative financial metrics
+
+Usage:
+    retriever = FinancialDataRetriever(api_key="your_api_key")
+    company_data = retriever.get_company_overview("AAPL")
+    sector_data = retriever.get_sector_performance("Technology")
+    news = retriever.get_news_sentiment(["AAPL", "Technology"])
+"""
+
 from core import *
 import logging
 logger = logging.getLogger(__name__)
