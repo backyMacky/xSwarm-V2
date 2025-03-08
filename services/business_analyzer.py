@@ -13,6 +13,10 @@ from agents.librarian_agent import LibrarianAgent
 from agents.agent_functions import AgentFunctionHandler
 from agents.agent_factory import AgentFactory
 from services.utils.markdown_converter import *
+from typing import List, Dict, Union, Any, Tuple, Optional
+
+# Import the PromptManager and PromptConfig
+from services.prompt_manager import PromptManager, PromptConfig
 
 import threading  # Add this import
 import logging
@@ -54,11 +58,26 @@ class BusinessAnalyzer:
             config (Config): Configuration settings for the analyzer.
         """
         self.config = config
+        
+        # Initialize the PromptManager for smart prompt handling
+        prompt_config = PromptConfig(
+            max_length=20000,  # Default to 20000 characters (below 30000 limit)
+            max_tokens=7000,   # Reasonable token limit for most models
+            model_name=config.CHAT_MODEL or "gpt-4",  # Use configured model or default
+            truncation_strategy="smart",
+            enable_summarization=True
+        )
+        self.prompt_manager = PromptManager(config=prompt_config)
+        
+        # Initialize services and components
         self.openai_assistant = OpenAIAssistant(config)
         self.web_scraper = WebScraper(config)
-        self.keyword_analyzer = KeywordAnalyzer()
+        # Pass prompt_manager to KeywordAnalyzer
+        self.keyword_analyzer = KeywordAnalyzer(prompt_manager=self.prompt_manager)
         self.progress_monitor = ProgressMonitor()
         self.logger = logging.getLogger(__name__)
+        
+        self.log_message("PromptManager initialized for intelligent prompt optimization")
 
         # Add this in the __init__ method
         self.execution_metadata = {
@@ -510,6 +529,37 @@ class BusinessAnalyzer:
             self.log_message(f"Error extracting article content: {str(e)}")
             return None
 
+    def _extract_article_knowledge(self, article_content: str, focus_areas: List[str] = None) -> Optional[str]:
+        """
+        Extract key knowledge and facts from an article using the PromptManager.
+        
+        Args:
+            article_content (str): The full article content
+            focus_areas (List[str], optional): Focus areas to prioritize
+            
+        Returns:
+            Optional[str]: Extracted key knowledge or None if extraction fails
+        """
+        try:
+            if not article_content:
+                return None
+                
+            # Use the PromptManager to extract key knowledge and facts
+            # Setting a reasonable token limit for each article
+            max_tokens = min(2000, len(article_content) // 4)  # 1/4 of original length or 2000 tokens max
+            
+            extracted_content = self.prompt_manager.extract_article_knowledge(
+                article_content, 
+                focus_areas=focus_areas,
+                max_tokens=max_tokens
+            )
+            
+            return extracted_content
+            
+        except Exception as e:
+            self.log_message(f"Knowledge extraction error: {str(e)}")
+            return None
+
     def _get_ai_summary(self, content: str, article_number: int) -> Optional[str]:
         """
         Get AI-powered summary of article content.
@@ -522,11 +572,17 @@ class BusinessAnalyzer:
             Optional[str]: AI-generated summary or None if summarization fails
         """
         try:
+            # First, extract key knowledge and facts if PromptManager is available
+            extracted_content = self._extract_article_knowledge(content, focus_areas=None)
+            
+            # Use extracted content if available, otherwise use the original content with limit
+            input_content = extracted_content if extracted_content else content[:2000]
+            
             # Prepare prompt for summarization
             prompt = f"""Summarize this article in 2-3 concise sentences, focusing on key business insights, 
             facts, and practical implications. Keep the summary under 200 words:
 
-            {content[:2000]}"""  # Limit input length
+            {input_content}"""
 
             messages = [
                 {"role": "system", "content": "You are an expert at concise business article summarization."},
@@ -1072,8 +1128,30 @@ class BusinessAnalyzer:
         ## Market News Analysis:
         {news_context}  
         """
+        
+        # Use PromptManager to ensure prompts stay within limits
+        # Create context with relevant keywords and focus areas for intelligent truncation
+        prompt_context = {
+            'keywords': keywords,
+            'focus_areas': focus_areas,
+            'top_themes': [word for word, count in intent_analysis['top_themes']]
+        }
+        
+        # Optimize the prompts
+        optimized_initial_prompt = self.prompt_manager.optimize_prompt(initial_prompt, prompt_context)
+        optimized_system_context = self.prompt_manager.optimize_prompt(system_context, prompt_context)
+        
+        if len(initial_prompt) != len(optimized_initial_prompt):
+            self.log_message(f"Initial prompt was optimized: {len(initial_prompt)} -> {len(optimized_initial_prompt)} chars")
+            
+        if len(system_context) != len(optimized_system_context):
+            self.log_message(f"System context was optimized: {len(system_context)} -> {len(optimized_system_context)} chars")
     
-        return {"initial_prompt": initial_prompt, "system_context": system_context, "expert_advice": expert_advice }
+        return {
+            "initial_prompt": optimized_initial_prompt, 
+            "system_context": optimized_system_context, 
+            "expert_advice": expert_advice 
+        }
     
     def save_user_settings(config: Config):
         """Updated Config class to handle user settings"""
@@ -1352,19 +1430,29 @@ class BusinessAnalyzer:
     def run_analysis(self, project_brief: str, focus_areas: Optional[List[str]] = None, mode: str = 'project', 
                      model: str = None, temperature: float = None, max_round: int = None) -> Union[str, Dict]:
         """
-        Runs the multi-agent analysis on the provided project brief.
-    
+        Runs a multi-agent analysis on the given project brief.
+        
         Args:
             project_brief (str): The main description of the project.
-            focus_areas (Optional[List[str]]): Optional focus areas to guide analysis
-            mode (str): Type of analysis to run ('project', 'negotiation', etc.)
-            model (str, optional): The AI model to use. Overrides config if provided.
-            temperature (float, optional): The temperature setting for the model. Overrides config if provided.
-            max_round (int, optional): Maximum number of conversation rounds. Overrides config if provided.
-    
+            focus_areas (Optional[List[str]], optional): List of specific areas to focus on in the analysis.
+            mode (str, optional): Analysis mode. One of 'project', 'swot', 'marketing', 'sales', 'financial', or 'risk'.
+            model (str, optional): Override the AI model specified in config.
+            temperature (float, optional): Override the temperature specified in config.
+            max_round (int, optional): Maximum number of conversation rounds.
+        
         Returns:
-            Union[str, Dict]: The final analysis result in HTML format, or an error dict with status and message
+            Union[str, Dict]: Either a string containing the analysis results, or a dictionary with detailed information.
         """
+        
+        # Apply prompt management to project_brief if it's too large
+        if self.prompt_manager.count_tokens(project_brief) > 4000:  # If project brief is very large
+            self.log_message(f"Project brief is large: {self.prompt_manager.count_tokens(project_brief)} tokens. Optimizing...")
+            project_brief = self.prompt_manager.optimize_prompt(
+                project_brief, 
+                context={'max_tokens': 4000}  # Limit project brief to 4000 tokens
+            )
+            self.log_message(f"Project brief optimized to: {self.prompt_manager.count_tokens(project_brief)} tokens")
+        
         logging.info("Running analysis...")
     
         # Initialize results variable at the beginning to prevent UnboundLocalError

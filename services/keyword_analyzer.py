@@ -22,15 +22,39 @@ Usage of this module is optimized for analyzing project briefs and similar docum
 
 from core import *
 import logging
-from typing import List, Dict
+from typing import List, Dict, Any, Optional
 from nltk.tokenize import word_tokenize
 from nltk.corpus import stopwords
 from collections import Counter
+import re
+import nltk
+from nltk.stem import WordNetLemmatizer
+import string
+import random
+import json
+
+# Import PromptManager for prompt optimization
+from services.prompt_manager import PromptManager, PromptConfig
+
+try:
+    nltk.data.find('tokenizers/punkt')
+except LookupError:
+    nltk.download('punkt')
+
+try:
+    nltk.data.find('corpora/stopwords')
+except LookupError:
+    nltk.download('stopwords')
+
+try:
+    nltk.data.find('corpora/wordnet')
+except LookupError:
+    nltk.download('wordnet')
 
 class KeywordAnalyzer:
-    """Handles keyword extraction and analysis optimized for project brief analysis."""
+    """Analyzes text to extract keywords and patterns"""
 
-    def __init__(self):
+    def __init__(self, prompt_manager: Optional[PromptManager] = None):
         # Business and project-relevant patterns
         self.logger = logging.getLogger(__name__)
         self.business_patterns = {
@@ -96,6 +120,18 @@ class KeywordAnalyzer:
             'product': 1.2
         }
 
+        # Initialize or use provided PromptManager
+        if prompt_manager:
+            self.prompt_manager = prompt_manager
+        else:
+            prompt_config = PromptConfig(
+                max_length=15000,  # Lower limit for keyword extraction
+                max_tokens=5000,   # Lower token limit for keyword extraction
+                model_name="gpt-4",  # Default to GPT-4 for keyword extraction
+                truncation_strategy="smart"
+            )
+            self.prompt_manager = PromptManager(config=prompt_config)
+
     def extract_keywords(self, text: str, method: str = "combined", openai_client=None, mode: str = "project") -> List[str]:
         """
         Extract keywords using specified method.
@@ -109,112 +145,91 @@ class KeywordAnalyzer:
             List[str]: Extracted keywords
         """
         try:
+            # Check if text is too long and optimize if needed
+            token_count = self.prompt_manager.count_tokens(text)
+            if token_count > 4000:  # If text is very large
+                logging.info(f"Text for keyword extraction is large: {token_count} tokens. Optimizing...")
+                
+                # Create context with mode-specific information
+                mode_context = self._get_mode_context(mode)
+                
+                # Optimize text for keyword extraction
+                optimized_text = self.prompt_manager.optimize_prompt(
+                    text, 
+                    context={
+                        'focus_areas': mode_context.get('focus_areas', []),
+                        'max_tokens': 4000  # Limit to 4000 tokens for keyword extraction
+                    }
+                )
+                
+                logging.info(f"Text optimized for keyword extraction: {self.prompt_manager.count_tokens(optimized_text)} tokens")
+                
+                # Use the optimized text for keyword extraction
+                text = optimized_text
+            
             # Mode-specific context and focus areas
-            mode_context = {
-                "project": {
-                    "focus_areas": [
-                        "market potential", "competitive landscape", "financial viability",
-                        "resource requirements", "risk assessment", "implementation",
-                        "success factors", "metrics", "business opportunity"
-                    ],
-                    "emphasis": "business opportunity analysis and strategic planning"
-                },
-                "negotiation": {
-                    "focus_areas": [
-                        "stakeholder interests", "bargaining power", "value creation",
-                        "BATNA", "deal structure", "negotiation strategy", "leverage",
-                        "interests", "positions", "relationships"
-                    ],
-                    "emphasis": "negotiation dynamics and strategic positioning"
-                },
-                "report": {
-                    "focus_areas": [
-                        "executive summary", "market analysis", "industry trends",
-                        "data insights", "key findings", "recommendations",
-                        "implementation plan", "risk analysis"
-                    ],
-                    "emphasis": "comprehensive reporting and analysis"
-                },
-                "life-coach": {
-                    "focus_areas": [
-                        "personal growth", "goal setting", "motivation",
-                        "accountability", "time management", "priorities",
-                        "challenges", "development", "self-improvement"
-                    ],
-                    "emphasis": "personal development and growth strategies"
-                },
-                "psychologist": {
-                    "focus_areas": [
-                        "therapy approaches", "emotional patterns", "behavioral changes",
-                        "cognitive processes", "trauma", "mental health",
-                        "coping strategies", "treatment plans"
-                    ],
-                    "emphasis": "psychological analysis and therapeutic approaches"
-                },
-                "emotion_strategy": {
-                    "focus_areas": [
-                        "emotional mapping", "triggers", "narrative design",
-                        "stakeholder engagement", "emotional intelligence",
-                        "persuasion", "cultural sensitivity"
-                    ],
-                    "emphasis": "emotional impact and engagement strategies"
-                },
-                "ethical_dilemma": {
-                    "focus_areas": [
-                        "ethical frameworks", "stakeholder impact", "moral principles",
-                        "cultural context", "legal requirements", "mitigation",
-                        "transparency", "decision-making"
-                    ],
-                    "emphasis": "ethical analysis and resolution strategies"
-                },
-                "roleplay": {
-                    "focus_areas": [
-                        "persona development", "scenario design", "interaction patterns",
-                        "behavioral feedback", "skill development", "simulation",
-                        "decision points"
-                    ],
-                    "emphasis": "role-playing and simulation design"
-                },
-                "health_counsel": {
-                    "focus_areas": [
-                        "physical health", "mental wellness", "preventative care",
-                        "lifestyle changes", "health risks", "wellness planning",
-                        "holistic approach"
-                    ],
-                    "emphasis": "health and wellness guidance"
-                },
-                "conflict_resolution": {
-                    "focus_areas": [
-                        "root causes", "stakeholder perspectives", "communication patterns",
-                        "resolution strategies", "relationship building", "mediation",
-                        "conflict dynamics"
-                    ],
-                    "emphasis": "conflict analysis and resolution"
-                }
-            }
-
-            # Input validation
-            if not text or not text.strip():
-                return []
+            mode_context = self._get_mode_context(mode)
             
-            if method not in ["traditional", "chat", "combined"]:
-                self.logger.warning(f"Invalid method '{method}', falling back to traditional")
-                method = "traditional"
-            
-            current_mode_context = mode_context.get(mode, {})  # Use the local variable instead of self.mode_context
-
-            if method == "chat" and openai_client:
-                return self._extract_chat_keywords(text, openai_client, current_mode_context)
-            elif method == "combined" and openai_client:
-                chat_keywords = self._extract_chat_keywords(text, openai_client, current_mode_context)
-                trad_keywords = self._extract_traditional_keywords(text, current_mode_context)
+            if method == "traditional":
+                return self._extract_traditional_keywords(text, mode_context)
+            elif method == "chat":
+                if not openai_client:
+                    logging.warning("OpenAI client not provided for chat method, falling back to traditional")
+                    return self._extract_traditional_keywords(text, mode_context)
+                return self._extract_chat_keywords(text, openai_client, mode_context)
+            elif method == "combined":
+                if not openai_client:
+                    logging.warning("OpenAI client not provided for combined method, using traditional only")
+                    return self._extract_traditional_keywords(text, mode_context)
+                
+                chat_keywords = self._extract_chat_keywords(text, openai_client, mode_context)
+                trad_keywords = self._extract_traditional_keywords(text, mode_context)
+                
                 return self._merge_keywords(chat_keywords, trad_keywords)
-        
-            return self._extract_traditional_keywords(text, current_mode_context)
-            
+            else:
+                logging.warning(f"Unknown method '{method}', falling back to traditional")
+                return self._extract_traditional_keywords(text, mode_context)
         except Exception as e:
-            self.logger.error(f"Keyword extraction error: {str(e)}")
-            return self._extract_traditional_keywords(text, {})
+            logging.error(f"Error extracting keywords: {e}")
+            # Fallback to simple extraction in case of errors
+            words = [w for w in text.split() if len(w) > 3 and w.lower() not in stopwords.words('english')]
+            return list(set([w.lower() for w in sorted(words, key=lambda x: words.count(x), reverse=True)[:10]]))
+    
+    def _get_mode_context(self, mode: str) -> Dict:
+        """Helper method to get mode-specific context"""
+        return {
+            "project": {
+                "focus_areas": [
+                    "market potential", "competitive landscape", "financial viability",
+                    "resource requirements", "risk assessment", "implementation",
+                    "success factors", "metrics", "business opportunity"
+                ],
+                "emphasis": "business opportunity analysis and strategic planning"
+            },
+            "negotiation": {
+                "focus_areas": [
+                    "stakeholder interests", "bargaining power", "value creation",
+                    "BATNA", "deal structure", "negotiation strategy", "leverage",
+                    "interests", "positions", "relationships"
+                ],
+                "emphasis": "negotiation dynamics and strategic positioning"
+            },
+            "report": {
+                "focus_areas": [
+                    "findings", "analysis", "recommendations", "data insights", 
+                    "trends", "performance metrics", "comparative analysis", 
+                    "forecasting", "impact assessment"
+                ],
+                "emphasis": "comprehensive reporting and data-driven insights"
+            },
+            # Default to project if mode not found
+        }.get(mode, {
+            "focus_areas": [
+                "market potential", "competitive landscape", "financial viability",
+                "resource requirements", "risk assessment", "implementation strategy" 
+            ],
+            "emphasis": "general business analysis and strategic planning"
+        })
 
     def _merge_keywords(self, chat_keywords: List[str], trad_keywords: List[str]) -> List[str]:
         """Merge and filter keywords with quality control."""
@@ -275,6 +290,14 @@ class KeywordAnalyzer:
             5. Exclude generic terms as these keywords are aimed to ENRICH the response for Text!
             6. Use keywords that have highest chance to add value and are not GENERIC.
             """
+            
+            # Optimize the prompt if needed
+            if self.prompt_manager.count_tokens(prompt) > 3000:
+                prompt_context = {
+                    'focus_areas': mode_context.get('focus_areas', []) if mode_context else []
+                }
+                prompt = self.prompt_manager.optimize_prompt(prompt, prompt_context)
+                logging.info(f"Chat keyword extraction prompt optimized to {self.prompt_manager.count_tokens(prompt)} tokens")
 
             messages = [
                 {"role": "system", "content": "You are an expert at extracting contextually relevant key terms with deep understanding of various analysis modes."},
