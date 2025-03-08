@@ -1,3 +1,25 @@
+"""
+Module: keyword_analyzer.py
+
+Overview:
+This module defines the KeywordAnalyzer class, which is designed for extracting and analyzing key phrases from text in various contexts such as project briefs, business analysis, negotiation, and more.
+
+Key functionalities include:
+- Initialization with business and project-specific patterns for keyword extraction, including categories like industry, technology, metrics, operations, and product.
+- Multiple keyword extraction methods:
+   * Traditional method: Uses NLTK for tokenization, stopword filtering, and frequency-based keyword scoring with additional business-pattern based boosting.
+   * Chat-based method: Leverages an external OpenAI API (if provided) to extract contextually relevant keywords based on a custom prompt.
+   * Combined method: Merges results from the traditional and chat-based methods with a custom overlap-based strategy to return exactly 8 keywords.
+- Helper functions for text preprocessing:
+   * _clean_text: Cleans and normalizes the text by removing punctuation and converting to lowercase.
+   * _expand_abbreviations: Expands common abbreviations using predefined relationships.
+   * _calculate_score: Computes a score for candidate keywords, boosting terms relevant to specific business domains.
+- Intent Analysis: The analyze_intent method provides insights such as top themes, keyword density, word count, and a count of unique words.
+- Utilizes Python libraries such as NLTK for text processing and logging for error handling.
+
+Usage of this module is optimized for analyzing project briefs and similar documents, where extracting contextually significant keywords and themes is critical for downstream analysis.
+"""
+
 from core import *
 import logging
 from typing import List, Dict
