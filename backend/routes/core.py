@@ -890,6 +890,15 @@ def api_webscrape():
         start_time = time.time()
         data = request.get_json()
         
+        # Check if web scraping is enabled
+        config = Config()
+        if not config.WEB_SEARCH_ENABLED:
+            return jsonify({
+                'status': 'error',
+                'message': 'Web scraping is disabled in the system configuration',
+                'execution_time': time.time() - start_time
+            }), 403
+        
         if not data:
             return jsonify({
                 'status': 'error',

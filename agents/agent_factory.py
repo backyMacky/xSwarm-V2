@@ -6,6 +6,7 @@ It provides functionalities to load, validate, create, and save agent definition
 from core import *
 from agents.librarian_agent import LibrarianAgent
 import logging
+import re
 logger = logging.getLogger(__name__)
 
 
@@ -416,3 +417,351 @@ class AgentFactory:
                     logger.error(f"Failed to restore from backup: {str(restore_error)}")
             
             raise IOError(error_msg) from e
+
+    @classmethod
+    def get_default_agents(cls) -> List[Dict]:
+        """
+        Returns a list of default agent configurations for business analysis.
+        
+        Returns:
+            List[Dict]: List of default agent configurations
+        """
+        try:
+            # Load all agents
+            agents = cls.load_agents()
+            
+            # Filter to get default business analysis agents
+            default_agents = []
+            default_agent_names = [
+                "business_analyst", 
+                "strategy_advisor", 
+                "financial_analyst", 
+                "market_researcher",
+                "risk_mitigator"
+            ]
+            
+            for agent in agents:
+                if agent.get('name') in default_agent_names:
+                    default_agents.append({
+                        'name': agent.get('name'),
+                        'version': agent.get('version', cls.DEFAULT_VERSION)
+                    })
+            
+            # If we couldn't find all the default agents, log a warning
+            if len(default_agents) < len(default_agent_names):
+                missing = set(default_agent_names) - {a.get('name') for a in default_agents}
+                logger.warning(f"Could not find all default agents. Missing: {missing}")
+            
+            return default_agents
+            
+        except Exception as e:
+            logger.error(f"Error getting default agents: {str(e)}")
+            # Return a minimal set of agents if we can't load from file
+            return [
+                {'name': 'business_analyst', 'version': cls.DEFAULT_VERSION},
+                {'name': 'strategy_advisor', 'version': cls.DEFAULT_VERSION}
+            ]
+
+    @classmethod
+    def create_conversation_manager(cls, agents, user_proxy, max_round=30):
+        """
+        Creates a conversation manager for the given agents.
+        
+        Args:
+            agents (List): List of agent instances
+            user_proxy: User proxy agent instance 
+            max_round (int): Maximum conversation rounds
+            
+        Returns:
+            The conversation manager object
+        """
+        try:
+            import autogen
+            
+            # Create the groupchat manager
+            manager = autogen.GroupChatManager(
+                groupchat=autogen.GroupChat(
+                    agents=agents,
+                    messages=[],
+                    max_round=max_round
+                ),
+                llm_config=None  # No LLM config needed for manager
+            )
+            
+            logger.info(f"Created conversation manager with {len(agents)} agents and max_round={max_round}")
+            return manager
+            
+        except Exception as e:
+            error_msg = f"Error creating conversation manager: {str(e)}"
+            logger.error(error_msg)
+            raise RuntimeError(error_msg) from e
+
+    @classmethod
+    def create_group_chat(cls, agents, user_proxy, messages=None, max_round=30):
+        """
+        Creates a group chat for the given agents.
+        
+        Args:
+            agents (List): List of agent instances
+            user_proxy: User proxy agent instance
+            messages (List, optional): Initial messages for the group chat
+            max_round (int): Maximum conversation rounds
+            
+        Returns:
+            The group chat object
+        """
+        try:
+            import autogen
+            
+            # Create the group chat
+            groupchat = autogen.GroupChat(
+                agents=agents,
+                messages=messages or [],
+                max_round=max_round
+            )
+            
+            logger.info(f"Created group chat with {len(agents)} agents, {len(messages) if messages else 0} messages, and max_round={max_round}")
+            return groupchat
+            
+        except Exception as e:
+            error_msg = f"Error creating group chat: {str(e)}"
+            logger.error(error_msg)
+            raise RuntimeError(error_msg) from e
+            
+    @classmethod
+    def run_chat(cls, manager, groupchat, initial_message):
+        """
+        Run a group chat synchronously and process messages into HTML results.
+        
+        This method handles:
+        1. Running the chat synchronously using user_proxy.initiate_chat
+        2. Processing messages into formatted HTML results
+        3. Logging all chat messages
+        
+        Args:
+            manager: The GroupChatManager instance
+            groupchat: The GroupChat instance
+            initial_message (str): The initial message to start the conversation
+            
+        Returns:
+            Tuple[List[str], str]: A tuple containing (html_results, raw_result)
+        """
+        try:
+            import autogen
+            from markdown import markdown as markdown_to_html
+            
+            # Get the user proxy from the groupchat agents
+            user_proxy = next((agent for agent in groupchat.agents if isinstance(agent, autogen.UserProxyAgent)), None)
+            if not user_proxy:
+                raise ValueError("No UserProxyAgent found in groupchat agents")
+            
+            # Ensure the group chat is properly initialized with agents
+            if not groupchat.agents or len(groupchat.agents) < 2:  # Need at least user_proxy and one agent
+                raise ValueError("Group chat must have at least one agent besides user_proxy")
+                
+            # Log the initial setup
+            logger.info(f"Starting group chat with {len(groupchat.agents)} agents")
+            for agent in groupchat.agents:
+                agent_name = getattr(agent, 'name', str(agent))
+                logger.info(f"Agent participating: {agent_name}")
+            
+            # Run the chat synchronously
+            raw_result = user_proxy.initiate_chat(
+                manager,
+                message=initial_message,
+                clear_history=False  # Keep any existing messages (like system message)
+            )
+            
+            # Log all messages in the group chat
+            logger.info("\n=== Group Chat Messages ===")
+            for message in groupchat.messages:
+                if isinstance(message, dict):
+                    name = message.get("name", "unknown")
+                    role = message.get("role", "")
+                    content = message.get("content", "")
+                    timestamp = message.get("timestamp", datetime.now().isoformat())
+                else:
+                    name = getattr(message, 'name', 'unknown')
+                    role = getattr(message, 'role', '')
+                    content = getattr(message, 'content', '')
+                    timestamp = getattr(message, 'timestamp', datetime.now().isoformat())
+                
+                logger.info(f"[{timestamp}] {role} ({name}): {content}")
+            
+            # Process messages into HTML results
+            results = []
+            current_agent = None
+            current_messages = []
+
+            for message in groupchat.messages:
+                # Extract message properties consistently
+                if isinstance(message, dict):
+                    role = message.get("role", "")
+                    name = cls.format_agent_name(message.get("name", "unknown"))
+                    content = message.get("content", "")
+                else:
+                    role = getattr(message, 'role', '')
+                    name = cls.format_agent_name(getattr(message, 'name', 'unknown'))
+                    content = getattr(message, 'content', '')
+
+                # Skip user_proxy messages, system messages, and empty content
+                if role in ["user_proxy", "system", "manager"] or not content.strip():
+                    continue
+
+                # If we encounter a new agent, process the previous agent's messages
+                if current_agent and current_agent != name:
+                    combined_content = "\n\n".join(current_messages)
+                    html_content = markdown_to_html(combined_content)
+                    
+                    # Use raw string for SVG path
+                    svg_path = r"M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+                    
+                    results.append(
+                        f'<div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">'
+                        f'<div class="flex items-center mb-4">'
+                        f'<div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">'
+                        f'<svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">'
+                        f'<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{svg_path}"/>'
+                        f'</svg>'
+                        f'</div>'
+                        f'<h3 class="text-xl font-semibold text-gray-800">{current_agent}</h3>'
+                        f'</div>'
+                        f'<div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">'
+                        f'{html_content}'
+                        f'</div>'
+                        f'</div>'
+                    )
+                    current_messages = []
+
+                # Update current agent and add message
+                current_agent = name
+                current_messages.append(content)
+
+            # Process the last agent's messages if any
+            if current_agent and current_messages:
+                combined_content = "\n\n".join(current_messages)
+                html_content = markdown_to_html(combined_content)
+                
+                results.append(
+                    f'<div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">'
+                    f'<div class="flex items-center mb-4">'
+                    f'<div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">'
+                    f'<svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">'
+                    f'<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{svg_path}"/>'
+                    f'</svg>'
+                    f'</div>'
+                    f'<h3 class="text-xl font-semibold text-gray-800">{current_agent}</h3>'
+                    f'</div>'
+                    f'<div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">'
+                    f'{html_content}'
+                    f'</div>'
+                    f'</div>'
+                )
+            
+            if not results:
+                logger.warning("No valid messages were processed from the group chat")
+                results.append(
+                    '<div class="alert alert-warning">'
+                    'No messages were generated by the agents. This might indicate an issue with the conversation flow.'
+                    '</div>'
+                )
+            
+            logger.info(f"Group chat completed successfully with {len(results)} processed messages")
+            return results, raw_result
+            
+        except Exception as e:
+            error_msg = f"Error running group chat: {str(e)}"
+            logger.error(error_msg, exc_info=True)
+            raise RuntimeError(error_msg) from e
+
+    @staticmethod
+    def format_agent_name(name: str) -> str:
+        """Format agent name for consistent display."""
+        if not name:
+            return "unknown"
+        # Remove any special prefixes
+        name = re.sub(r'^(assistant_|agent_)', '', name.lower())
+        # Capitalize words
+        return ' '.join(word.capitalize() for word in name.split('_'))
+
+    @classmethod
+    async def run_chat_async(cls, manager, groupchat, initial_message):
+        """
+        Run a group chat asynchronously by running the synchronous version in a thread pool.
+        
+        IMPORTANT IMPLEMENTATION NOTES:
+        1. This method uses user_proxy.initiate_chat() instead of manager.run_chat() because:
+           - initiate_chat properly handles the message flow between agents
+           - run_chat has compatibility issues with newer versions of autogen
+           - initiate_chat allows for proper message threading and agent introductions
+           - This approach ensures messages are properly stored in groupchat.messages
+           
+        2. HTML Processing Limitation:
+           - Do NOT use this async version if you need to process HTML results
+           - HTML result processing and message handling MUST use the synchronous version
+           - This includes message extraction, formatting, and HTML generation
+           - Use run_chat() (synchronous) instead if you need HTML processing
+        
+        Example Usage (NO HTML Processing):
+            # For async operations WITHOUT HTML processing:
+            result = await AgentFactory.run_chat_async(manager, groupchat, initial_message)
+            
+            # If you need HTML processing, use the synchronous version instead:
+            # result = AgentFactory.run_chat(manager, groupchat, initial_message)
+            # html_results = process_messages_to_html(groupchat.messages)  # Do HTML processing after
+        
+        Args:
+            manager: The GroupChatManager instance
+            groupchat: The GroupChat instance
+            initial_message (str): The initial message to start the conversation
+            
+        Returns:
+            The result of the group chat execution
+        """
+        try:
+            import autogen
+            import asyncio
+            
+            def run_manager_in_thread():
+                try:
+                    # Get the user proxy from the groupchat agents
+                    user_proxy = next((agent for agent in groupchat.agents if isinstance(agent, autogen.UserProxyAgent)), None)
+                    if not user_proxy:
+                        raise ValueError("No UserProxyAgent found in groupchat agents")
+                    
+                    # Run chat only - NO HTML processing here
+                    return user_proxy.initiate_chat(
+                        manager,
+                        message=initial_message
+                    )
+                except Exception as e:
+                    logger.error(f"Error in user_proxy.initiate_chat: {str(e)}", exc_info=True)
+                    return None
+            
+            # Run the manager in a thread pool to avoid blocking the event loop
+            loop = asyncio.get_event_loop()
+            result = await loop.run_in_executor(None, run_manager_in_thread)
+            
+            # Log all messages in the group chat
+            logger.info("=== Group Chat Messages (Async) ===")
+            for message in groupchat.messages:
+                if isinstance(message, dict):
+                    name = message.get("name", "unknown")
+                    role = message.get("role", "")
+                    content = message.get("content", "")
+                    timestamp = message.get("timestamp", "")
+                else:
+                    name = getattr(message, 'name', 'unknown')
+                    role = getattr(message, 'role', '')
+                    content = getattr(message, 'content', '')
+                    timestamp = getattr(message, 'timestamp', "")
+                
+                logger.info(f"[{timestamp}] {role} ({name}): {content}")
+            
+            logger.info("Async group chat completed successfully")
+            return result
+            
+        except Exception as e:
+            error_msg = f"Error running async group chat: {str(e)}"
+            logger.error(error_msg, exc_info=True)
+            raise RuntimeError(error_msg) from e

@@ -306,6 +306,55 @@ class BusinessAnalyzer:
             logger.error(error_msg)
             return False
 
+    def initialize_agents(self, model: str = None):
+        """
+        Initializes the agents for analysis with appropriate configuration.
+        
+        Args:
+            model (str, optional): The model to use for agent LLMs, overrides config if provided.
+        """
+        self.log_message("Initializing agents for analysis")
+        
+        # Check if we already have agents set up
+        if len(self.agents) <= 1:  # If only user proxy or no agents
+            self.log_message("No business analysis agents found, initializing default agents")
+            
+            try:
+                # Get default agent configurations from AgentFactory
+                default_agents = AgentFactory.get_default_agents()
+                
+                # Set up the agents using the existing setup method
+                if default_agents:
+                    success = self.setup_agents(default_agents)
+                    if not success:
+                        self.log_message("Failed to set up default agents", level=EventType.WARNING)
+                else:
+                    self.log_message("No default agents found in AgentFactory", level=EventType.WARNING)
+            except Exception as e:
+                self.log_message(f"Error initializing default agents: {str(e)}", level=EventType.ERROR)
+        
+        # Update model configuration if provided
+        if model:
+            self.log_message(f"Overriding model configuration with: {model}")
+            for agent in self.agents:
+                if hasattr(agent, 'llm_config') and agent.llm_config:
+                    agent.llm_config['config_list'][0]['model'] = model
+        
+        # Add user proxy if not already in the agents list
+        user_proxy_exists = any(
+            hasattr(agent, 'name') and agent.name == 'user_proxy' 
+            for agent in self.agents
+        )
+        
+        if not user_proxy_exists and hasattr(self, 'user_proxy'):
+            self.log_message("Adding user proxy to agents list")
+            self.agents.append(self.user_proxy)
+        
+        self.log_message(f"Agents initialized. Total count: {len(self.agents)}")
+        
+        # Return the list of agents for convenience
+        return self.agents
+
     def log_message(self, message: str, level: EventType = EventType.INFO):
         """
         Logs a message through the event system at the specified level.
@@ -1277,6 +1326,11 @@ class BusinessAnalyzer:
         
         # Optimize the prompts
         optimized_initial_prompt = self.prompt_manager.optimize_prompt(mode_prompts.get(mode, mode_prompts['project']), prompt_context)
+        
+        # Make sure financial_context is initialized
+        if not 'financial_context' in locals() or financial_context is None:
+            financial_context = ""
+            
         optimized_system_context = self.prompt_manager.optimize_prompt(f"""
         Use the following data to enrich your discussion and follow the instructions.
         It's aimed to enrich the depth of the allocated task (extra contextual background).
@@ -1323,7 +1377,8 @@ class BusinessAnalyzer:
         }
 
     def run_analysis(self, project_brief: str, focus_areas: Optional[List[str]] = None, mode: str = 'project',
-                     model: str = None, temperature: float = None, max_round: int = None) -> Union[str, Dict]:
+                     model: str = None, temperature: float = None, max_round: int = None,
+                     use_sync_chat: bool = True) -> Union[str, Dict]:
         """
         Runs a multi-agent analysis on the given project brief. This is the main entry point for
         generating business analysis reports.
@@ -1335,6 +1390,7 @@ class BusinessAnalyzer:
             model (str, optional): Override the AI model specified in configuration.
             temperature (float, optional): Override the temperature specified in configuration.
             max_round (int, optional): Maximum number of conversation rounds.
+            use_sync_chat (bool, optional): Whether to use synchronous chat. Defaults to True.
 
         Returns:
             Union[str, Dict]: Either formatted HTML analysis results or error information dictionary.
@@ -1360,7 +1416,8 @@ class BusinessAnalyzer:
                             mode=mode,
                             model=model,
                             temperature=temperature,
-                            max_round=max_round
+                            max_round=max_round,
+                            use_sync_chat=use_sync_chat
                         ),
                         loop
                     )
@@ -1392,7 +1449,8 @@ class BusinessAnalyzer:
                             mode=mode,
                             model=model,
                             temperature=temperature,
-                            max_round=max_round
+                            max_round=max_round,
+                            use_sync_chat=use_sync_chat
                         )
                     )
                     return result
@@ -1463,7 +1521,8 @@ class BusinessAnalyzer:
 
     async def async_run_analysis(self, project_brief: str, focus_areas: Optional[List[str]] = None, 
                                mode: str = 'project', model: str = None, 
-                               temperature: float = None, max_round: int = None) -> Union[str, Dict]:
+                               temperature: float = None, max_round: int = None,
+                               use_sync_chat: bool = True) -> Union[str, Dict]:
         """Asynchronous version of run_analysis"""
         try:
             # Initialize progress tracking
@@ -1561,6 +1620,53 @@ class BusinessAnalyzer:
             
             # Analyze data
             self.progress_tracker.start_stage("Analyzing Data")
+            
+            # Execute the multi-agent analysis using group chat
+            try:
+                self.log_message("Starting multi-agent analysis via group chat")
+                # Initialize agents for the analysis
+                self.initialize_agents(model=model)
+                
+                # Create the group chat
+                initial_prompt = prompt_data.get("initial_prompt", "")
+                system_context = prompt_data.get("system_context", "")
+                expert_advice = prompt_data.get("expert_advice", "")
+                
+                # Create a conversation manager and group chat
+                manager, groupchat = self.create_groupchat(
+                    initial_prompt=initial_prompt,
+                    system_context=system_context,
+                    expert_advice=expert_advice,
+                    temperature=temperature if temperature is not None else self.config.TEMPERATURE,
+                    max_round=max_round if max_round is not None else self.config.MAX_ROUND
+                )
+                
+                # Store for potential resumption
+                self.last_groupchat = groupchat
+                self.last_manager = manager
+                
+                # Run the group chat analysis - choose between sync and async versions
+                if use_sync_chat:
+                    self.log_message("Using synchronous group chat")
+                    chat_messages = self.run_groupchat(manager, groupchat, initial_prompt)
+                else:
+                    self.log_message("Using asynchronous group chat")
+                    chat_messages = await self.run_groupchat_async(manager, groupchat, initial_prompt)
+                
+                # Process the results
+                analysis_result = self._process_groupchat_results(chat_messages)
+                
+                # Replace the initial prompt with the actual analysis result
+                prompt_data["initial_prompt"] = analysis_result
+                self.log_message("Group chat analysis completed successfully")
+                
+            except Exception as e:
+                error_msg = f"Error in multi-agent analysis: {str(e)}"
+                self.log_message(error_msg, level=EventType.ERROR)
+                import traceback
+                self.log_message(f"Traceback: {traceback.format_exc()}", level=EventType.ERROR)
+                # Keep the initial prompt as fallback if group chat fails
+                self.log_message("Using initial prompt as fallback due to group chat failure")
             
             # Format results
             self.progress_tracker.start_stage("Generating Insights")
@@ -1892,3 +1998,202 @@ class BusinessAnalyzer:
         self.log_message(f"Total Web Articles Collected: {total_articles}")
     
         return articles
+
+    def create_groupchat(self, initial_prompt, system_context, expert_advice, temperature, max_round):
+        """
+        Create a group chat with the necessary agents for analysis.
+        
+        Args:
+            initial_prompt (str): The main prompt to start the conversation
+            system_context (str): System context to provide to agents
+            expert_advice (str): Expert insights to aid the analysis
+            temperature (float): Temperature setting for generative models
+            max_round (int): Maximum conversation rounds
+            
+        Returns:
+            Tuple[Any, Any]: The conversation manager and group chat objects
+        """
+        self.log_message("Creating group chat for analysis")
+        
+        # Create a basic user proxy that can receive messages
+        user_proxy = self.user_proxy
+        
+        # Configure the assistant manager using AgentFactory
+        from agents.agent_factory import AgentFactory
+        
+        # Prepare messages with system context
+        messages = [
+            {"role": "system", "content": system_context},
+            # We'll add introductions by setting send_introductions=True in GroupChat
+        ]
+        
+        # Get the group chat using AgentFactory
+        groupchat = AgentFactory.create_group_chat(
+            agents=self.agents,
+            user_proxy=user_proxy,
+            messages=messages,
+            max_round=max_round
+        )
+        
+        # Set the send_introductions flag to ensure agents introduce themselves
+        if hasattr(groupchat, 'send_introductions'):
+            groupchat.send_introductions = True
+        
+        # Create conversation manager using AgentFactory
+        manager = AgentFactory.create_conversation_manager(
+            agents=self.agents,
+            user_proxy=user_proxy,
+            max_round=max_round
+        )
+        
+        # Store for potential resumption
+        self.last_groupchat = groupchat
+        self.last_manager = manager
+        
+        return manager, groupchat
+        
+    async def run_groupchat_async(self, manager, groupchat, initial_message):
+        """
+        Run the group chat asynchronously.
+        
+        Args:
+            manager: The conversation manager
+            groupchat: The group chat object
+            initial_message (str): The message to start the conversation
+            
+        Returns:
+            List[Dict]: The conversation messages
+        """
+        self.log_message("Starting group chat conversation asynchronously")
+        
+        try:
+            # Use AgentFactory to run the chat asynchronously
+            from agents.agent_factory import AgentFactory
+            
+            # Run the chat using AgentFactory's async method
+            await AgentFactory.run_chat_async(
+                manager=manager,
+                groupchat=groupchat,
+                initial_message=initial_message
+            )
+            
+            # Return the messages from the group chat
+            return groupchat.messages
+            
+        except Exception as e:
+            self.log_message(f"Error in group chat execution: {str(e)}", level=EventType.ERROR)
+            import traceback
+            self.log_message(f"Traceback: {traceback.format_exc()}", level=EventType.ERROR)
+            # Return just the initial messages in case of error
+            return groupchat.messages
+    
+    def run_groupchat(self, manager, groupchat, initial_message):
+        """
+        Run the group chat synchronously.
+        
+        This method uses AutoGen's synchronous chat API to run a conversation
+        between multiple agents in a group chat. The synchronous pattern is preferred for web applications
+        where a response is needed before the HTTP request times out.
+        
+        Args:
+            manager: The conversation manager (GroupChatManager)
+            groupchat: The GroupChat instance
+            initial_message (str): The initial message to start the conversation
+            
+        Returns:
+            List[Dict]: The conversation messages
+        """
+        self.log_message("Starting group chat conversation synchronously")
+        
+        try:
+            # Use AgentFactory to run the chat
+            from agents.agent_factory import AgentFactory
+            
+            # Run the chat using AgentFactory's method
+            AgentFactory.run_chat(
+                manager=manager,
+                groupchat=groupchat,
+                initial_message=initial_message
+            )
+            
+            # Return the messages from the group chat
+            return groupchat.messages
+            
+        except Exception as e:
+            self.log_message(f"Error in group chat execution: {str(e)}", level=EventType.ERROR)
+            import traceback
+            self.log_message(f"Traceback: {traceback.format_exc()}", level=EventType.ERROR)
+            # Return just the initial messages in case of error
+            return groupchat.messages
+    
+    def _process_groupchat_results(self, chat_messages):
+        """
+        Process the group chat messages to extract the final analysis result.
+        
+        Args:
+            chat_messages (List[Dict]): The messages from the group chat
+            
+        Returns:
+            str: The processed analysis result
+        """
+        self.log_message("Processing group chat results")
+        
+        # Extract the analysis results
+        results = []
+        current_agent = None
+        current_messages = []
+
+        for message in chat_messages:
+            # Extract message properties consistently
+            if isinstance(message, dict):
+                role = message.get("role", "")
+                name = format_agent_name(message.get("name", "unknown"))
+                content = message.get("content", "")
+            else:
+                role = getattr(message, 'role', '')
+                name = format_agent_name(getattr(message, 'name', 'unknown'))
+                content = getattr(message, 'content', '')
+                
+            # Log message details for debugging
+            self.log_message(f"Processing message - Role: {role}, Name: {name}, Content length: {len(content) if content else 0}")
+                
+            # Skip empty content
+            if not content or not content.strip():
+                continue
+                
+            # Skip system messages, but keep agent messages even if role is assistant
+            if role == "system":
+                continue
+                
+            # Skip user messages unless they contain valuable content
+            if role == "user" and not any(keyword in content.lower() for keyword in ["analysis", "insights", "findings", "recommendations"]):
+                continue
+                
+            # If this is a new agent, start collecting their messages
+            if name != current_agent:
+                # Add the previous agent's messages if we have any
+                if current_agent and current_messages:
+                    agent_result = f"### {current_agent}\n\n" + "\n\n".join(current_messages)
+                    results.append(agent_result)
+                    
+                # Reset for the new agent
+                current_agent = name
+                current_messages = [content]
+            else:
+                # Continue collecting messages from the same agent
+                current_messages.append(content)
+                
+        # Add the last agent's messages
+        if current_agent and current_messages:
+            agent_result = f"### {current_agent}\n\n" + "\n\n".join(current_messages)
+            results.append(agent_result)
+            
+        # If no results were processed, return a default message
+        if not results:
+            self.log_message("No valid messages were processed from the group chat")
+            return "No analysis could be generated from the group chat."
+            
+        # Join all agent results with separators
+        final_result = "\n\n---\n\n".join(results)
+        self.log_message(f"Processed {len(results)} agent results")
+        return final_result

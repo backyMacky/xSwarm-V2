@@ -234,7 +234,8 @@ def handle_form_submission(data: Dict[str, Any]) -> None:
                 mode=form_data['mode'],
                 model=form_data['model'],
                 temperature=form_data['temperature'],
-                max_round=form_data['max_round']
+                max_round=form_data['max_round'],
+                use_sync_chat=True  # Use synchronous chat by default
             )
             
             # Check if result is an error dict or a successful HTML string
