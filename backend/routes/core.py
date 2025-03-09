@@ -244,7 +244,7 @@ def monitor():
     agents = AgentFactory.load_and_validate_agents()
     
     # Get list of log files from logs directory
-    logs_dir = 'logs'
+    logs_dir = Config.LOGS_DIR
     log_files = []
     if os.path.exists(logs_dir):
         for file in sorted(os.listdir(logs_dir), key=lambda x: os.path.getmtime(os.path.join(logs_dir, x)), reverse=True):
@@ -293,15 +293,13 @@ def monitor():
 @app.route('/api/logs/<filename>')
 def get_log_content(filename):
     """API endpoint to get log content"""
+    log_path = os.path.join(Config.LOGS_DIR, filename)
+    
+    # Security check to prevent directory traversal
+    if not os.path.abspath(log_path).startswith(os.path.abspath(Config.LOGS_DIR)):
+        return jsonify({'error': 'Invalid filename'}), 400
+
     try:
-        log_path = os.path.join('logs', filename)
-        if not os.path.exists(log_path):
-            return "Log file not found", 404
-            
-        # Basic security check - ensure file is in logs directory
-        if not os.path.abspath(log_path).startswith(os.path.abspath('logs')):
-            return "Invalid file path", 403
-            
         with open(log_path, 'r', encoding='utf-8') as f:
             content = f.read()
             
@@ -317,16 +315,14 @@ def get_log_content(filename):
 
 @app.route('/logs/<filename>')
 def view_log(filename):
-    """Direct link to view log file"""
+    """View a log file"""
+    log_path = os.path.join(Config.LOGS_DIR, filename)
+    
+    # Security check to prevent directory traversal
+    if not os.path.abspath(log_path).startswith(os.path.abspath(Config.LOGS_DIR)):
+        return jsonify({'error': 'Invalid filename'}), 400
+
     try:
-        log_path = os.path.join('logs', filename)
-        if not os.path.exists(log_path):
-            return "Log file not found", 404
-            
-        # Basic security check
-        if not os.path.abspath(log_path).startswith(os.path.abspath('logs')):
-            return "Invalid file path", 403
-            
         with open(log_path, 'r', encoding='utf-8') as f:
             content = f.read()
             
@@ -379,8 +375,9 @@ def monitor_stats():
 
 @app.route('/api/logs/<log_id>')
 def get_log_details(log_id):
-    log_file_path = os.path.join('logs', f"{log_id}.txt")
+    """API endpoint to get log details by ID"""
     try:
+        log_file_path = os.path.join(Config.LOGS_DIR, f"{log_id}.txt")
         if os.path.exists(log_file_path):
             with open(log_file_path, 'r', encoding='utf-8') as f:
                 content = f.read()
@@ -824,15 +821,16 @@ def get_progress():
 
 @app.route('/download/<filename>')
 def download_analysis(filename):
-    """
-    Handle downloading of saved analysis files.
+    """Download a file"""
+    # Basic security check - only allow .txt files
+    if not filename.endswith('.txt'):
+        return "Invalid file type", 400
     
-    Args:
-        filename (str): The name of the analysis file to download
-    """
+    # Set the full file path
+    file_path = os.path.join(Config.LOGS_DIR, filename)
+
     try:
         # Ensure the file exists in the logs directory
-        file_path = os.path.join('logs', filename)
         if not os.path.exists(file_path):
             return jsonify({
                 'status': 'error',

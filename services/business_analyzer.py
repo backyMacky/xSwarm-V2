@@ -124,7 +124,7 @@ class BusinessAnalyzer:
             
         # Initialize other components
         self.openai_assistant = OpenAIAssistant(config)
-        self.web_scraper = WebScraper(config)
+        self.web_scraper = WebScraper(config=config)
         # Pass prompt_manager to KeywordAnalyzer
         self.keyword_analyzer = KeywordAnalyzer(prompt_manager=self.prompt_manager)
         
@@ -172,7 +172,7 @@ class BusinessAnalyzer:
         self.marker_to_file_id = {}
 
         # Finance Scraping
-        self.financial_data_retriever = FinancialDataRetriever(api_key=config.FINANCIAL_API_KEY)
+        self.financial_data_retriever = FinancialDataRetriever(api_key=config.FINANCIAL_API_KEY, config=config)
 
         # Initialize business functions
         # self.business_functions = BusinessFunctions(self)

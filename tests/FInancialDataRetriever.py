@@ -25,6 +25,7 @@ import sys
 from datetime import datetime, timedelta
 import logging
 from dotenv import load_dotenv
+import unittest
 
 # Configure logging
 logging.basicConfig(
@@ -56,7 +57,7 @@ except ImportError:
         """Retrieves financial data based on focus areas like sectors, industries, company names, or ticker symbols."""
         def __init__(self, api_key: str):
             self.api_key = api_key
-            self.cache_dir = 'financial_cache'
+            self.cache_dir = 'storage/financial_cache'
             self.logger = logging.getLogger(__name__)
             self.cache_duration = timedelta(hours=12)
 
@@ -657,13 +658,7 @@ def main():
     """Main function to run the test utility."""
     print_banner()
     
-    # Check for API key
-    api_key = os.environ.get('FINANCIAL_API_KEY')
-    if not api_key:
-        api_key = input("FINANCIAL_API_KEY not found in environment variables.\nPlease enter your Alpha Vantage API key: ").strip()
-        if not api_key:
-            print("No API key provided. Exiting.")
-            return
+    api_key = os.getenv('FINANCIAL_API_KEY', 'OSHC4FF9403H6FH6')
     
     # Initialize the financial data retriever
     try:
@@ -698,3 +693,10 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+class TestFinancialDataRetriever(unittest.TestCase):
+    def setUp(self):
+        """Set up the test environment"""
+        self.api_key = os.getenv('FINANCIAL_API_KEY', 'OSHC4FF9403H6FH6')
+        self.retriever = FinancialDataRetriever(self.api_key)
+        self.cache_dir = 'storage/financial_cache'

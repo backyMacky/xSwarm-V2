@@ -228,9 +228,11 @@ classDiagram
     
     class Storage {
         logs/
-        cache/
-        domain_cache/
+        conversations/
+        state/
         financial_cache/
+        scraper_cache/
+        scraper_logs/
     }
     
     class Documentation {
@@ -276,9 +278,11 @@ ai-business-analyzer/
 │   ├── js/
 │   └── img/
 ├── logs/                     # Application logs
-├── cache/                    # Cache storage
-│   ├── domain_cache/         # Domain-specific cache
-│   └── financial_cache/      # Financial data cache
+├── conversations/            # Saved conversation histories
+├── state/                    # Application state data
+└── financial_cache/          # Financial data cache
+└── scraper_cache/            # Web scraper cache
+└── scraper_logs/             # Web scraper logs
 └── docs/                     # Documentation
 ```
 
@@ -1004,7 +1008,7 @@ The system also provides RESTful endpoints:
 - `/api/monitor/stats` - System monitoring statistics
 - `/api/domains/trusted` - Manage trusted domains
 - `/api/domains/blocked` - Manage blocked domains
-- `/api/logs/<log_id>` - Access application logs
+- `/api/logs/<log_id>` - Access application logs stored in the storage/logs directory
 
 ## 🤝 Contributing
 

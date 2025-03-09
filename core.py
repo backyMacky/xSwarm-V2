@@ -78,20 +78,13 @@ from templates.tools.domain_monitoring import DOMAIN_MONITORING_TEMPLATE
 import autogen
 
 # -----------------------------
-# Ensure Required Directories Exist
-# -----------------------------
-LOGS_DIR = 'logs'
-if not os.path.exists(LOGS_DIR):
-    os.makedirs(LOGS_DIR)
-
-# -----------------------------
 # Utility Functions
 # -----------------------------
 def generate_log_filename():
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     random_str = ''.join(random.choices(string.ascii_letters + string.digits, k=6))
     filename = f"log_{timestamp}_{random_str}.txt"
-    return os.path.join(LOGS_DIR, filename)
+    return os.path.join(Config.LOGS_DIR, filename)
 
 def generate_random_string(length=16):
     characters = string.ascii_letters + string.digits
@@ -109,6 +102,7 @@ load_dotenv()
 class Config:
     """Configuration settings"""
     PROJECT_ROOT: str = field(default_factory=lambda: os.path.abspath(os.path.dirname(os.path.dirname(__file__))))
+    LOGS_DIR: str = field(default_factory=lambda: os.getenv('LOGS_DIR', os.path.join('storage', 'logs')))
     
     OPENAI_API_KEY: str = os.getenv(
         'OPENAI_API_KEY',
@@ -233,6 +227,10 @@ class Config:
 
     def __post_init__(self):
         """Initialize additional attributes after dataclass initialization"""
+        # Ensure logs directory exists
+        if not os.path.exists(self.LOGS_DIR):
+            os.makedirs(self.LOGS_DIR)
+            
         self.settings_cache = {}  # Store settings per IP
         self.settings_ttl = timedelta(hours=160)  # Settings validity period
 

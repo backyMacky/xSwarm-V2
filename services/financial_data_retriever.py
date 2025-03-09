@@ -40,9 +40,14 @@ logger = logging.getLogger(__name__)
 
 class FinancialDataRetriever:
     """Retrieves financial data based on focus areas like sectors, industries, company names, or ticker symbols."""
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, config=None):
         self.api_key = api_key
-        self.cache_dir = 'financial_cache'
+        # Get storage directory from Config if available
+        if config and hasattr(config, 'LOGS_DIR'):
+            storage_dir = os.path.dirname(config.LOGS_DIR)
+            self.cache_dir = os.path.join(storage_dir, 'financial_cache')
+        else:
+            self.cache_dir = os.path.join('storage', 'financial_cache')
         self.logger = logging.getLogger(__name__)
         self.cache_duration = timedelta(hours=12)
         self._executor = ThreadPoolExecutor(max_workers=5)

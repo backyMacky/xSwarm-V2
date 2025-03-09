@@ -400,9 +400,13 @@ FodyWeavers.xsd
 *.sln.iml
 
 .env
-scraper_logs/
-cache/
-logs/
+storage/scraper_logs/
+storage/scraper_cache/
+storage/financial_cache/
+storage/logs/
 
 __pycache__
 xswenv/
+cache/
+scraper_cache/
+scraper_logs/

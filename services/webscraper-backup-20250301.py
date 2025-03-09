@@ -15,8 +15,8 @@ class WebScraper:
         self.domain_last_access = {}
         
         # Create logs and cache directories
-        self.logs_dir = 'scraper_logs'
-        self.cache_dir = 'scraper_cache'
+        self.logs_dir = 'storage/scraper_logs'
+        self.cache_dir = 'storage/scraper_cache'
         for directory in [self.logs_dir, self.cache_dir]:
             if not os.path.exists(directory):
                 os.makedirs(directory)

@@ -66,8 +66,11 @@ class WebScraper:
         
         # Set up directories - with fallback if PROJECT_ROOT is not defined
         project_root = getattr(config, 'PROJECT_ROOT', os.path.abspath(os.path.dirname(os.path.dirname(__file__))))
-        self.logs_dir = os.path.join(project_root, "logs")
-        self.cache_dir = os.path.join(project_root, "cache", "web")
+        
+        # Get storage directory from Config.LOGS_DIR
+        storage_dir = os.path.dirname(config.LOGS_DIR)
+        self.logs_dir = os.path.join(storage_dir, "scraper_logs")
+        self.cache_dir = os.path.join(storage_dir, "scraper_cache")
         os.makedirs(self.logs_dir, exist_ok=True)
         os.makedirs(self.cache_dir, exist_ok=True)
         

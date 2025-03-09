@@ -67,9 +67,9 @@ RUN playwright install chromium \
 # Copy application
 COPY app/ /app/
 
-# Setup directories and permissions
-RUN mkdir -p /app/logs /app/financial_cache /app/scraper_cache /app/scraper_logs /app/static /app/user_settings \
-    && chmod -R 755 /app/logs /app/financial_cache /app/scraper_cache /app/scraper_logs /app/static /app/user_settings
+# Create necessary directories with appropriate permissions
+RUN mkdir -p /app/storage/logs /app/storage/financial_cache /app/storage/scraper_cache /app/storage/scraper_logs /app/static /app/user_settings \
+    && chmod -R 755 /app/storage/logs /app/storage/financial_cache /app/storage/scraper_cache /app/storage/scraper_logs /app/static /app/user_settings
 
 EXPOSE 5000
 
