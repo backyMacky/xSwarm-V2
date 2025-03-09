@@ -1,8 +1,43 @@
 """
 Vector Database Connector Factory
 
-This module provides a factory function to create the appropriate vector database connector
-based on the provided configuration.
+Provides a unified interface to create and manage connections to different vector databases.
+Supports Weaviate and Airweave with OpenAI integration capabilities.
+
+Key Features:
+- Automatic connector selection based on configuration
+- Cross-database vector store ID management
+- Simplified interface for multi-database operations
+
+Usage Example:
+-------------
+# Basic connector initialization
+from services.vector_db import factory
+
+# Airweave configuration
+airweave_config = {
+    "url": "https://airweave.example.com",
+    "api_key": "your-api-key",
+    "timeout": 45
+}
+
+# Get Airweave connector
+airweave_connector = factory.get_connector('airweave', airweave_config)
+
+# Get vector store IDs across all configured databases
+config = {
+    "vector_databases": {
+        "airweave": {
+            "url": "https://airweave.example.com",
+            "api_key": "your-api-key"
+        },
+        "weaviate": {
+            "url": "https://weaviate.example.com"
+        }
+    }
+}
+
+store_ids = factory.get_vector_store_ids(config)
 """
 
 import logging
@@ -42,15 +77,19 @@ def get_connector(db_type: str, config: Dict[str, Any]) -> VectorDBConnector:
 
 def get_vector_store_ids(config: Dict[str, Any], collection_names: Optional[List[str]] = None) -> List[str]:
     """
-    Get vector store IDs for the specified collections across all configured databases.
+    Retrieve vector store IDs across configured databases with Airweave-specific handling.
     
-    Args:
-        config: Configuration dictionary with vector database configurations
-        collection_names: Optional list of collection names to get IDs for
-                         If None, will get IDs for all collections
-                         
-    Returns:
-        List[str]: List of vector store IDs
+    Airweave Integration Notes:
+    - Requires prior registration with OpenAI using register_with_openai=True
+    - Stores IDs in-memory for repeated access
+    - Automatic retry on connection failures
+    
+    Example:
+        # Get all vector store IDs
+        store_ids = get_vector_store_ids(config)
+        
+        # Get specific Airweave collections
+        airweave_ids = get_vector_store_ids(config, ["research_papers", "patents"])
     """
     vector_store_ids = []
     

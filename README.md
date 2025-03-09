@@ -26,6 +26,7 @@
 - [Vector Database Connectors](#-vector-database-connectors)
 - [User Interface](#-user-interface)
 - [API Documentation](#-api-documentation)
+- [Documentation](#-documentation)
 - [Contributing](#-contributing)
 - [License](#-license)
 - [Utility Modules](#-utility-modules)
@@ -1009,6 +1010,66 @@ The system also provides RESTful endpoints:
 - `/api/domains/trusted` - Manage trusted domains
 - `/api/domains/blocked` - Manage blocked domains
 - `/api/logs/<log_id>` - Access application logs stored in the storage/logs directory
+
+## 📚 Documentation
+
+The project documentation is organized as follows:
+
+### Module Documentation
+
+The following core modules are documented:
+
+**Services:**
+- [business_analyzer](docs/modules/business_analyzer.md)
+- [domain_cache](docs/modules/domain_cache.md)
+- [financial_data_retriever](docs/modules/financial_data_retriever.md)
+- [keyword_analyzer](docs/modules/keyword_analyzer.md)
+- [openai_assistant](docs/modules/openai_assistant.md)
+- [prompt_manager](docs/modules/prompt_manager.md)
+- [webscraper](docs/modules/webscraper.md)
+- [openai](docs/modules/openai.md)
+
+**Agents:**
+- [agent_factory](docs/modules/agent_factory.md)
+- [agent_functions](docs/modules/agent_functions.md)
+- [librarian_agent](docs/modules/librarian_agent.md)
+
+**Utils:**
+- [doc_generator](docs/modules/doc_generator.md)
+- [event_system](docs/modules/event_system.md)
+- [markdown_converter](docs/modules/markdown_converter.md)
+- [progressmonitor](docs/modules/progressmonitor.md)
+- [state_manager](docs/modules/state_manager.md)
+- [textmanipulation](docs/modules/textmanipulation.md)
+
+**Vector Databases:**
+- [base](docs/modules/base.md)
+- [factory](docs/modules/factory.md)
+- [weaviate_connector](docs/modules/weaviate_connector.md)
+- [airweave_connector](docs/modules/airweave_connector.md)
+
+**Core:**
+- [core](docs/modules/core.md)
+
+### Conceptual Documentation
+
+- [Business Logic](docs/concepts/business_logic.md)
+
+### Automated Documentation Updates
+
+Documentation is automatically generated and updated with:
+
+1. **Git Pre-commit Hook**: Documentation is updated before each commit
+2. **Scheduled Updates**: Documentation can be scheduled to update regularly
+
+To manually update documentation, run:
+
+```bash
+python docs/create_basic_docs.py
+```
+
+This ensures documentation stays in sync with the codebase. Documentation follows a modular
+approach where each Python module has its own documentation file.
 
 ## 🤝 Contributing
 
