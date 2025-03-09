@@ -39,7 +39,85 @@ A factory class for creating and managing AI assistant agents dynamically.
 
 ## Functions
 
-No functions defined in this module.
+### Function: `create_conversation_manager(cls, agents, user_proxy, max_round=30)`
+
+Creates a conversation manager for the given agents.
+        
+        Args:
+            agents (List): List of agent instances
+            user_proxy: User proxy agent instance 
+            max_round (int): Maximum conversation rounds
+            
+        Returns:
+            The conversation manager object
+
+### Function: `create_group_chat(cls, agents, user_proxy, messages=None, max_round=30)`
+
+Creates a group chat for the given agents.
+        
+        Args:
+            agents (List): List of agent instances
+            user_proxy: User proxy agent instance
+            messages (List, optional): Initial messages for the group chat
+            max_round (int): Maximum conversation rounds
+            
+        Returns:
+            The group chat object
+
+### Function: `run_chat(cls, manager, groupchat, initial_message)`
+
+Run a group chat synchronously and process messages into HTML results.
+        
+        This method handles:
+        1. Running the chat synchronously using user_proxy.initiate_chat
+        2. Processing messages into formatted HTML results
+        3. Logging all chat messages
+        
+        Args:
+            manager: The GroupChatManager instance
+            groupchat: The GroupChat instance
+            initial_message (str): The initial message to start the conversation
+            
+        Returns:
+            Tuple[List[str], str]: A tuple containing (html_results, raw_result)
+
+### Function: `run_chat_async(cls, manager, groupchat, initial_message)`
+
+Run a group chat asynchronously by running the synchronous version in a thread pool.
+        
+        IMPORTANT IMPLEMENTATION NOTES:
+        1. This method uses user_proxy.initiate_chat() instead of manager.run_chat() because:
+           - initiate_chat properly handles the message flow between agents
+           - run_chat has compatibility issues with newer versions of autogen
+           - initiate_chat allows for proper message threading and agent introductions
+           - This approach ensures messages are properly stored in groupchat.messages
+           
+        2. HTML Processing Limitation:
+           - Do NOT use this async version if you need to process HTML results
+           - HTML result processing and message handling MUST use the synchronous version
+           - This includes message extraction, formatting, and HTML generation
+           - Use run_chat() (synchronous) instead if you need HTML processing
+        
+        Example Usage (NO HTML Processing):
+            # For async operations WITHOUT HTML processing:
+            result = await AgentFactory.run_chat_async(manager, groupchat, initial_message)
+            
+            # If you need HTML processing, use the synchronous version instead:
+            # result = AgentFactory.run_chat(manager, groupchat, initial_message)
+            # html_results = process_messages_to_html(groupchat.messages)  # Do HTML processing after
+        
+        Args:
+            manager: The GroupChatManager instance
+            groupchat: The GroupChat instance
+            initial_message (str): The initial message to start the conversation
+            
+        Returns:
+            The result of the group chat execution
+
+### Function: `run_manager_in_thread()`
+
+The run_manager_in_thread function provides specific functionality.
+
 
 
 ## Dependencies
@@ -58,4 +136,4 @@ This module depends on the following:
 
 ---
 
-Generated at: 2025-03-09 20:15:20
+Generated at: 2025-03-09 21:51:24
