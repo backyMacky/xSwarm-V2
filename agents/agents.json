@@ -79,7 +79,7 @@
                     "validate_sources": "bool = True"
                 },
                 "return": "List[Dict[str, Any]]",
-                "implementation": "self.web_scraper.gather_articles"
+                "implementation": "self.get_web_articles"
             }
         }
     },

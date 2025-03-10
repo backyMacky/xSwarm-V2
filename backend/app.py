@@ -26,8 +26,8 @@ socketio = SocketIO(app,
     ping_timeout=360,
     ping_interval=45,
     async_mode='gevent',
-    logger=True,
-    engineio_logger=True,
+    logger=False,
+    engineio_logger=False,
     always_connect=True
 )
 

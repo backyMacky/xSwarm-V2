@@ -44,22 +44,26 @@ class AgentFunctionHandler:
                 self.logger.warning(f"No implementation for function {func_name}")
                 return None
 
-            # Parse implementation path (e.g., 'self.web_scraper.gather_articles')
+            # Parse implementation path (e.g., 'self.web_scraper.gather_articles' or 'self.get_web_articles')
             implementation = func_def['implementation']
             if not implementation.startswith('self.'):
                 return None
                 
             path = implementation[5:].split('.')
-            if len(path) != 2:
+            if len(path) == 1:  # Direct method on analyzer: 'self.method_name'
+                component = self.analyzer
+                method_name = path[0]
+                method = getattr(component, method_name, None)
+            elif len(path) == 2:  # Method on component: 'self.component_name.method_name'
+                component_name, method_name = path
+                component = getattr(self.analyzer, component_name, None)
+                method = getattr(component, method_name, None) if component else None
+            else:
                 return None
 
-            component_name, method_name = path
-            
             # Get component and method from analyzer
-            component = getattr(self.analyzer, component_name, None)
-            method = getattr(component, method_name, None)
-            
             if not method:
+                self.logger.warning(f"Method {method_name} not found")
                 return None
 
             # Parse and execute with arguments

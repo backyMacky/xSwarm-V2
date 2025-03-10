@@ -17,24 +17,8 @@ This module provides functionality for providing research and information retrie
 
 ### Class: LibrarianAgent
 
-LibrarianAgent provides advanced research and analysis capabilities using OpenAI's API and vector databases.
-
-    Attributes:
-        name (str): Identifier for the agent.
-        llm_config (Dict): Configuration for the language model.
-        system_message (str): Base system message for the agent.
-        openai_assistant (Optional[Any]): Instance of OpenAI assistant.
-        assistant_id (str): Identifier for the OpenAI assistant.
-        vector_store_ids (List[str]): Identifiers for vector stores.
-        config (Config): Application configuration object.
-
-    Methods:
-        enable_file_search(): Enables file search capabilities.
-        break_down_brief_to_questions(project_brief): Decomposes a complex brief into focused questions.
-        process_message(message): Processes an incoming message to provide a researched response.
-        search(query, vector_store_type, collection, limit, filter_dict): Searches vector databases.
-        query(question, context, vector_store_type, collection): Queries the agent with a specific question.
-        get_available_vector_stores(): Returns information about available vector stores.
+Enhanced Librarian Agent that provides research and analysis capabilities through OpenAI.
+    Handles question generation, thread management, and content processing with comprehensive logging.
 
 **Inherits from:** autogen.AssistantAgent
 
@@ -42,35 +26,27 @@ LibrarianAgent provides advanced research and analysis capabilities using OpenAI
 
 ## Functions
 
-### Function: `__init__(self, name: str, llm_config: Dict = None, system_message: str = None,
-                 openai_assistant: Any = None, assistant_id: str = None,
-                 vector_store_ids: List[str] = None, config: Any = None)`
+### Function: `__init__(
+        self,
+        name: str,
+        llm_config: Dict,
+        system_message: str,
+        openai_assistant: None,
+        assistant_id: str,
+        vector_store_ids: List[str],
+        config: Config
+    )`
 
-Initializes the LibrarianAgent with necessary configurations and connections.
-
+Initialize the LibrarianAgent with enhanced configuration management.
+        
         Args:
-            name (str): Identifier for the agent.
-            llm_config (Dict): Configuration for the language model.
-            system_message (str): Base system message for the agent.
-            openai_assistant (Optional[Any]): Instance of OpenAI assistant.
-            assistant_id (str): Identifier for the OpenAI assistant.
-            vector_store_ids (List[str]): Identifiers for vector stores.
-            config (Config): Application configuration object.
-
-        Raises:
-            ValueError: If the OpenAI client or assistant verification fails.
-
-### Function: `_initialize_vector_db_connectors(self)`
-
-Initialize vector database connectors from configuration.
-
-### Function: `_register_collections_with_openai(self, connector, collections)`
-
-Register collections with OpenAI and add their IDs to vector_store_ids.
-
-### Function: `_refresh_vector_store_ids(self)`
-
-Refresh vector store IDs from all connected vector databases.
+            name: Identifier for the agent
+            llm_config: Language model configuration dictionary
+            system_message: Base system message for the agent
+            openai_assistant: OpenAI assistant instance
+            assistant_id: OpenAI assistant identifier
+            vector_store_ids: List of vector store identifiers
+            config: Application configuration object
 
 
 
@@ -90,4 +66,4 @@ This module depends on the following:
 
 ---
 
-Generated at: 2025-03-10 08:51:14
+Generated at: 2025-03-10 23:11:17

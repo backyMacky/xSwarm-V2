@@ -97,6 +97,11 @@ Run a group chat asynchronously by running the synchronous version in a thread p
            - HTML result processing and message handling MUST use the synchronous version
            - This includes message extraction, formatting, and HTML generation
            - Use run_chat() (synchronous) instead if you need HTML processing
+           
+        3. Real-time message processing:
+           - This implementation captures agent responses in real-time
+           - Messages are processed as they arrive rather than only at the end
+           - This ensures responses are captured even if the process stops unexpectedly
         
         Example Usage (NO HTML Processing):
             # For async operations WITHOUT HTML processing:
@@ -114,9 +119,24 @@ Run a group chat asynchronously by running the synchronous version in a thread p
         Returns:
             The result of the group chat execution
 
+### Function: `message_monitor()`
+
+The message_monitor function provides specific functionality.
+
 ### Function: `run_manager_in_thread()`
 
 The run_manager_in_thread function provides specific functionality.
+
+### Function: `process_chat_messages(cls, chat_messages, format_type="markdown")`
+
+Process group chat messages and format them for output.
+        
+        Args:
+            chat_messages (List[Dict]): The messages from the group chat
+            format_type (str): The output format - "markdown", "html", or "plain"
+            
+        Returns:
+            Union[str, List[str]]: The processed messages in the requested format
 
 
 
@@ -136,4 +156,4 @@ This module depends on the following:
 
 ---
 
-Generated at: 2025-03-10 08:51:14
+Generated at: 2025-03-10 23:11:17

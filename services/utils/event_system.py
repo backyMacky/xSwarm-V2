@@ -71,6 +71,7 @@ import time
 from datetime import datetime
 from typing import Dict, List, Any, Optional, Callable, Set
 from enum import Enum
+import sys
 
 
 class EventType(Enum):
@@ -213,12 +214,20 @@ class EventSystem:
         self.event_history: List[Event] = []
         self.max_history = 10000  # Maximum number of events to keep in memory
         self.logger = logging.getLogger(__name__)
+        
+        # Prevent propagation to root logger to avoid duplicate logs
+        self.logger.propagate = False
 
         # Configure file logging
         self.log_file_path = self._generate_log_filename()
-        file_handler = logging.FileHandler(self.log_file_path)
+        file_handler = logging.FileHandler(self.log_file_path, encoding='utf-8')
         file_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
         self.logger.addHandler(file_handler)
+
+        # Configure console logging with UTF-8 encoding
+        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler.setFormatter(logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s'))
+        self.logger.addHandler(console_handler)
 
         # Track session metadata
         self.session_id = os.urandom(8).hex()
@@ -287,6 +296,9 @@ class EventSystem:
         Args:
             event (Event): The event to publish.
         """
+        # Add a small delay to ensure all responses are processed before logging
+        time.sleep(0.1)
+        
         # Add to history
         self.event_history.append(event)
         if len(self.event_history) > self.max_history:

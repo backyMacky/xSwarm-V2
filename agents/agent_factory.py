@@ -7,6 +7,15 @@ from core import *
 from agents.librarian_agent import LibrarianAgent
 import logging
 import re
+import json
+import os
+import threading
+import time
+import asyncio
+import concurrent.futures
+from datetime import datetime
+from typing import List, Dict, Optional, Any, Union, Tuple, Callable
+
 logger = logging.getLogger(__name__)
 
 
@@ -272,7 +281,7 @@ class AgentFactory:
                 if not all(hasattr(config, attr) for attr in ['llm_config', 'openai_assistant', 'ASSISTANT_ID', 'VECTOR_STORE_IDS']):
                     raise ValueError("Missing required configuration for Librarian agent")
                 try:
-                    assistant_info = config.openai_assistant.client.beta.assistants.retrieve(
+                    assistant_info = config.openai_assistant.client.assistants.retrieve(
                         assistant_id=config.ASSISTANT_ID
                     )
                     logger.info(f"Assistant verified: {assistant_info}")
@@ -548,7 +557,6 @@ class AgentFactory:
         """
         try:
             import autogen
-            from markdown import markdown as markdown_to_html
             
             # Get the user proxy from the groupchat agents
             user_proxy = next((agent for agent in groupchat.agents if isinstance(agent, autogen.UserProxyAgent)), None)
@@ -579,110 +587,48 @@ class AgentFactory:
                     name = message.get("name", "unknown")
                     role = message.get("role", "")
                     content = message.get("content", "")
-                    timestamp = message.get("timestamp", datetime.now().isoformat())
                 else:
                     name = getattr(message, 'name', 'unknown')
                     role = getattr(message, 'role', '')
                     content = getattr(message, 'content', '')
-                    timestamp = getattr(message, 'timestamp', datetime.now().isoformat())
-                
-                logger.info(f"[{timestamp}] {role} ({name}): {content}")
+                logger.info(f"{role} ({name}): {content}")
             
-            # Process messages into HTML results
-            results = []
-            current_agent = None
-            current_messages = []
-
-            for message in groupchat.messages:
-                # Extract message properties consistently
-                if isinstance(message, dict):
-                    role = message.get("role", "")
-                    name = cls.format_agent_name(message.get("name", "unknown"))
-                    content = message.get("content", "")
-                else:
-                    role = getattr(message, 'role', '')
-                    name = cls.format_agent_name(getattr(message, 'name', 'unknown'))
-                    content = getattr(message, 'content', '')
-
-                # Skip user_proxy messages, system messages, and empty content
-                if role in ["user_proxy", "system", "manager"] or not content.strip():
-                    continue
-
-                # If we encounter a new agent, process the previous agent's messages
-                if current_agent and current_agent != name:
-                    combined_content = "\n\n".join(current_messages)
-                    html_content = markdown_to_html(combined_content)
-                    
-                    # Use raw string for SVG path
-                    svg_path = r"M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                    
-                    results.append(
-                        f'<div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">'
-                        f'<div class="flex items-center mb-4">'
-                        f'<div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">'
-                        f'<svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">'
-                        f'<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{svg_path}"/>'
-                        f'</svg>'
-                        f'</div>'
-                        f'<h3 class="text-xl font-semibold text-gray-800">{current_agent}</h3>'
-                        f'</div>'
-                        f'<div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">'
-                        f'{html_content}'
-                        f'</div>'
-                        f'</div>'
-                    )
-                    current_messages = []
-
-                # Update current agent and add message
-                current_agent = name
-                current_messages.append(content)
-
-            # Process the last agent's messages if any
-            if current_agent and current_messages:
-                combined_content = "\n\n".join(current_messages)
-                html_content = markdown_to_html(combined_content)
-                
-                results.append(
-                    f'<div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">'
-                    f'<div class="flex items-center mb-4">'
-                    f'<div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">'
-                    f'<svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">'
-                    f'<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{svg_path}"/>'
-                    f'</svg>'
-                    f'</div>'
-                    f'<h3 class="text-xl font-semibold text-gray-800">{current_agent}</h3>'
-                    f'</div>'
-                    f'<div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">'
-                    f'{html_content}'
-                    f'</div>'
-                    f'</div>'
-                )
+            # Process the messages using our new unified method
+            html_results = cls.process_chat_messages(groupchat.messages, format_type="html")
             
-            if not results:
-                logger.warning("No valid messages were processed from the group chat")
-                results.append(
-                    '<div class="alert alert-warning">'
-                    'No messages were generated by the agents. This might indicate an issue with the conversation flow.'
-                    '</div>'
-                )
-            
-            logger.info(f"Group chat completed successfully with {len(results)} processed messages")
-            return results, raw_result
+            logger.info(f"Group chat completed successfully with {len(html_results)} processed messages")
+            return html_results, raw_result
             
         except Exception as e:
             error_msg = f"Error running group chat: {str(e)}"
             logger.error(error_msg, exc_info=True)
-            raise RuntimeError(error_msg) from e
+            return [f'<div class="alert alert-danger">{error_msg}</div>'], None
 
     @staticmethod
     def format_agent_name(name: str) -> str:
-        """Format agent name for consistent display."""
+        """
+        Format agent name for consistent display.
+        
+        Args:
+            name (str): The raw agent name
+            
+        Returns:
+            str: Formatted agent name
+        """
         if not name:
             return "unknown"
-        # Remove any special prefixes
-        name = re.sub(r'^(assistant_|agent_)', '', name.lower())
-        # Capitalize words
-        return ' '.join(word.capitalize() for word in name.split('_'))
+            
+        # Remove any special prefixes that might be added by AutoGen
+        name = name.replace("_assistant", "")
+        name = name.replace("_proxy", "")
+        
+        # Convert to lowercase and remove any non-alphanumeric characters
+        name = ''.join(c for c in name.lower() if c.isalnum() or c == '_' or c == '-' or c == ' ')
+        
+        # Replace underscores with spaces and capitalize words
+        name = ' '.join(word.capitalize() for word in name.replace('_', ' ').split())
+        
+        return name
 
     @classmethod
     async def run_chat_async(cls, manager, groupchat, initial_message):
@@ -701,6 +647,11 @@ class AgentFactory:
            - HTML result processing and message handling MUST use the synchronous version
            - This includes message extraction, formatting, and HTML generation
            - Use run_chat() (synchronous) instead if you need HTML processing
+           
+        3. Real-time message processing:
+           - This implementation captures agent responses in real-time
+           - Messages are processed as they arrive rather than only at the end
+           - This ensures responses are captured even if the process stops unexpectedly
         
         Example Usage (NO HTML Processing):
             # For async operations WITHOUT HTML processing:
@@ -721,6 +672,63 @@ class AgentFactory:
         try:
             import autogen
             import asyncio
+            import threading
+            import time
+            from collections import deque
+            
+            # Store results in a thread-safe manner
+            result_container = {'final_result': None, 'messages': deque()}
+            
+            # Track the last known length of groupchat.messages
+            last_message_count = len(groupchat.messages)
+            
+            # Flag to signal when the chat is complete
+            chat_complete = threading.Event()
+            
+            # Message monitoring thread that captures messages in real-time
+            def message_monitor():
+                nonlocal last_message_count  # Move this declaration to the top of the function
+                logger.info("Starting real-time message monitor")
+                while not chat_complete.is_set():
+                    try:
+                        current_count = len(groupchat.messages)
+                        # Check if there are new messages
+                        if current_count > last_message_count:
+                            # Process only new messages
+                            for i in range(last_message_count, current_count):
+                                if i < len(groupchat.messages):  # Safety check
+                                    message = groupchat.messages[i]
+                                    # Process and log message
+                                    if isinstance(message, dict):
+                                        name = message.get("name", "unknown")
+                                        role = message.get("role", "")
+                                        content = message.get("content", "")
+                                        timestamp = message.get("timestamp", time.time())
+                                    else:
+                                        name = getattr(message, 'name', 'unknown')
+                                        role = getattr(message, 'role', '')
+                                        content = getattr(message, 'content', '')
+                                        timestamp = getattr(message, 'timestamp', time.time())
+                                    
+                                    # Add message to results
+                                    if role not in ["user_proxy", "system", "manager"] and content.strip():
+                                        result_container['messages'].append({
+                                            'name': name,
+                                            'role': role,
+                                            'content': content,
+                                            'timestamp': timestamp
+                                        })
+                                        logger.info(f"[REAL-TIME] [{timestamp}] {role} ({name}): {content}")
+                            
+                            # Update last known count
+                            last_message_count = current_count
+                    except Exception as e:
+                        logger.error(f"Error in message monitor: {str(e)}", exc_info=True)
+                    
+                    # Sleep briefly to avoid excessive CPU usage
+                    time.sleep(0.1)
+                
+                logger.info(f"Message monitor stopped, captured {len(result_container['messages'])} messages")
             
             def run_manager_in_thread():
                 try:
@@ -730,19 +738,35 @@ class AgentFactory:
                         raise ValueError("No UserProxyAgent found in groupchat agents")
                     
                     # Run chat only - NO HTML processing here
-                    return user_proxy.initiate_chat(
+                    chat_result = user_proxy.initiate_chat(
                         manager,
                         message=initial_message
                     )
+                    
+                    # Store the final result
+                    result_container['final_result'] = chat_result
+                    return chat_result
+                    
                 except Exception as e:
                     logger.error(f"Error in user_proxy.initiate_chat: {str(e)}", exc_info=True)
                     return None
+                finally:
+                    # Signal that the chat is complete
+                    chat_complete.set()
+            
+            # Start the message monitor in a separate thread
+            monitor_thread = threading.Thread(target=message_monitor, daemon=True)
+            monitor_thread.start()
             
             # Run the manager in a thread pool to avoid blocking the event loop
             loop = asyncio.get_event_loop()
-            result = await loop.run_in_executor(None, run_manager_in_thread)
+            run_result = await loop.run_in_executor(None, run_manager_in_thread)
             
-            # Log all messages in the group chat
+            # Wait for the monitor thread to finish processing any final messages
+            chat_complete.set()
+            monitor_thread.join(timeout=1.0)  # Give it a second to finish gracefully
+            
+            # Log all messages in the group chat (for completeness)
             logger.info("=== Group Chat Messages (Async) ===")
             for message in groupchat.messages:
                 if isinstance(message, dict):
@@ -759,9 +783,168 @@ class AgentFactory:
                 logger.info(f"[{timestamp}] {role} ({name}): {content}")
             
             logger.info("Async group chat completed successfully")
-            return result
+            
+            # Combine the real-time captured messages with the final result
+            if result_container['final_result'] is None:
+                result_container['final_result'] = {
+                    'status': 'partial',
+                    'message': 'Chat did not complete successfully, but partial results are available'
+                }
+            
+            # Include captured messages in the result
+            real_time_result = {
+                'final_result': result_container['final_result'],
+                'captured_messages': list(result_container['messages']),
+                'message_count': len(result_container['messages'])
+            }
+            
+            return real_time_result
             
         except Exception as e:
             error_msg = f"Error running async group chat: {str(e)}"
             logger.error(error_msg, exc_info=True)
             raise RuntimeError(error_msg) from e
+
+    @classmethod
+    def process_chat_messages(cls, chat_messages, format_type="markdown"):
+        """
+        Process group chat messages and format them for output.
+        
+        Args:
+            chat_messages (List[Dict]): The messages from the group chat
+            format_type (str): The output format - "markdown", "html", or "plain"
+            
+        Returns:
+            Union[str, List[str]]: The processed messages in the requested format
+        """
+        logger.info(f"Processing group chat messages in {format_type} format")
+        
+        # Check if we received valid messages
+        if not chat_messages or len(chat_messages) == 0:
+            logger.warning("No messages received for processing")
+            if format_type == "html":
+                return ['<div class="alert alert-warning">No messages were generated by the agents.</div>']
+            else:
+                return "No analysis could be generated from the group chat."
+        
+        # Extract and group messages by agent
+        results = []
+        current_agent = None
+        current_messages = []
+        non_system_message_count = 0
+        
+        for message in chat_messages:
+            # Extract message properties consistently
+            if isinstance(message, dict):
+                role = message.get("role", "")
+                name = cls.format_agent_name(message.get("name", "unknown"))
+                content = message.get("content", "")
+            else:
+                role = getattr(message, 'role', '')
+                name = cls.format_agent_name(getattr(message, 'name', 'unknown'))
+                content = getattr(message, 'content', '')
+                
+            # Skip empty content
+            if not content or not content.strip():
+                continue
+                
+            # Skip system messages
+            if role == "system":
+                continue
+            
+            # Count non-system messages with content
+            if role != "system" and content.strip():
+                non_system_message_count += 1
+                
+            # Skip user messages that don't contain analysis content
+            # Less restrictive - only filter out initial prompts or simple acknowledgments
+            if role == "user" and len(content.split()) < 10 and not any(keyword in content.lower() for keyword in ["result", "analysis", "findings"]):
+                continue
+                
+            # If this is a new agent, process previous agent's messages
+            if name != current_agent:
+                # Add the previous agent's messages if we have any
+                if current_agent and current_messages:
+                    if format_type == "html":
+                        # For HTML format, use the HTML formatting logic
+                        combined_content = "\n\n".join(current_messages)
+                        from services.utils.markdown_converter import markdown_to_html
+                        html_content = markdown_to_html(combined_content)
+                        
+                        # Use a simplified version of the HTML template
+                        svg_path = "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"  # Shield icon
+                        
+                        results.append(
+                            f'<div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">'
+                            f'<div class="flex items-center mb-4">'
+                            f'<div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">'
+                            f'<svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">'
+                            f'<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{svg_path}"/>'
+                            f'</svg>'
+                            f'</div>'
+                            f'<h3 class="text-xl font-semibold text-gray-800">{current_agent}</h3>'
+                            f'</div>'
+                            f'<div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">'
+                            f'{html_content}'
+                            f'</div>'
+                            f'</div>'
+                        )
+                    else:
+                        # For markdown or plain text, use simpler formatting
+                        agent_result = f"### {current_agent}\n\n" + "\n\n".join(current_messages)
+                        results.append(agent_result)
+                    
+                # Reset for the new agent
+                current_agent = name
+                current_messages = [content]
+            else:
+                # Continue collecting messages from the same agent
+                current_messages.append(content)
+                
+        # Add the last agent's messages
+        if current_agent and current_messages:
+            if format_type == "html":
+                combined_content = "\n\n".join(current_messages)
+                from services.utils.markdown_converter import markdown_to_html
+                html_content = markdown_to_html(combined_content)
+                
+                # Use a simplified version of the HTML template
+                svg_path = "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"  # Shield icon
+                
+                results.append(
+                    f'<div class="agent-response bg-white rounded-lg shadow-sm p-6 mb-6">'
+                    f'<div class="flex items-center mb-4">'
+                    f'<div class="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center mr-3">'
+                    f'<svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">'
+                    f'<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{svg_path}"/>'
+                    f'</svg>'
+                    f'</div>'
+                    f'<h3 class="text-xl font-semibold text-gray-800">{current_agent}</h3>'
+                    f'</div>'
+                    f'<div class="pl-4 border-l-4 border-blue-100 prose prose-blue max-w-none">'
+                    f'{html_content}'
+                    f'</div>'
+                    f'</div>'
+                )
+            else:
+                agent_result = f"### {current_agent}\n\n" + "\n\n".join(current_messages)
+                results.append(agent_result)
+            
+        # Log message count statistics
+        logger.info(f"Processed {len(results)} agent results from {non_system_message_count} non-system messages")
+        
+        # If no results were processed, return a default message
+        if not results:
+            logger.warning("No valid messages were processed from the group chat")
+            if format_type == "html":
+                return ['<div class="alert alert-warning">No valid messages were processed from the group chat.</div>']
+            else:
+                return "No analysis could be generated from the group chat."
+            
+        # Return the formatted results
+        if format_type == "html":
+            return results
+        else:
+            # Join all agent results with separators for markdown or plain text
+            final_result = "\n\n---\n\n".join(results)
+            return final_result

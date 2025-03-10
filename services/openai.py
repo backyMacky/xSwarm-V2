@@ -10,8 +10,17 @@ class OpenAIAssistant:
         self.assistant_id = config.ASSISTANT_ID
         self.logger = logging.getLogger(__name__)
 
-    def get_expert_advice(self, query: str) -> str:
-        """Get advice from the OpenAI Assistant"""
+    def get_expert_advice(self, query: str, max_tokens: int = None) -> str:
+        """
+        Get advice from the OpenAI Assistant
+        
+        Args:
+            query (str): The query to send to the assistant
+            max_tokens (int, optional): Maximum tokens to generate in the response
+        
+        Returns:
+            str: The assistant's response
+        """
         try:
             # Create a thread
             thread = self.client.beta.threads.create()
@@ -23,11 +32,19 @@ class OpenAIAssistant:
                 content=query
             )
 
+            # Create run parameters
+            run_params = {
+                "thread_id": thread.id,
+                "assistant_id": self.assistant_id
+            }
+            
+            # The current OpenAI API doesn't support max_tokens for assistant runs
+            # If max_tokens was included, we'll log a warning but not include it
+            if max_tokens is not None:
+                logging.warning("max_tokens parameter is not supported by the OpenAI Assistant API and will be ignored")
+
             # Create and run the assistant
-            run = self.client.beta.threads.runs.create(
-                thread_id=thread.id,
-                assistant_id=self.assistant_id
-            )
+            run = self.client.beta.threads.runs.create(**run_params)
 
             # Wait for the run to complete
             while run.status in ["queued", "in_progress"]:

@@ -123,7 +123,7 @@ class Config:
     WEB_SEARCH_ENABLED: bool = True
     FINANCIAL_API_ENABLED: bool = True
     INCLUDE_CITATIONS: bool = False
-    LIBRARIAN_ENABLED: bool = True
+    LIBRARIAN_ENABLED: bool = False  # Ensure Librarian agent is disabled by default
     FORCE_DEFAULTS: bool = False
 
     KEYWORD_EXTRACTION_METHOD: str = "combined"
@@ -223,7 +223,8 @@ class Config:
         if config and config != '{}'
     })
 
-    MAX_TOKENS: int = 400  # Default value for max tokens
+    # Load MAX_TOKENS from environment or use default value
+    MAX_TOKENS: int = field(default_factory=lambda: int(os.getenv('MAX_TOKENS', 400)))
 
     def __post_init__(self):
         """Initialize additional attributes after dataclass initialization"""
@@ -250,8 +251,6 @@ class Config:
                 'INCLUDE_CITATIONS': self.INCLUDE_CITATIONS,
                 'LIBRARIAN_ENABLED': self.LIBRARIAN_ENABLED
             })
-
-        self.MAX_TOKENS = int(os.getenv('MAX_TOKENS', self.MAX_TOKENS))  # Load from .env if available
 
     def get_client_settings(self, client_ip: str) -> Dict:
         """Get settings for specific client IP"""

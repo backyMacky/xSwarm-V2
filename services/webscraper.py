@@ -87,6 +87,9 @@ class WebScraper:
         self.logger = logging.getLogger("webscraper")
         self.logger.setLevel(logging.INFO)
         
+        # Prevent propagation to root logger to avoid duplicate logs
+        self.logger.propagate = False
+        
         # File handler
         file_handler = logging.FileHandler(self.log_file)
         file_handler.setLevel(logging.INFO)
@@ -640,37 +643,55 @@ class WebScraper:
     def google_search(self, query: str, limit: int = 4) -> List[Dict]:
         """
         Perform a Google Custom Search with domain filtering and return a list of results.
-
-        Args:
-            query (str): The search query.
-            limit (int, optional): The maximum number of results to return. Defaults to 4.
-
-        Returns:
-            List[Dict]: A list of dictionaries, each representing a search result.  Each
-            dictionary contains 'url', 'domain', 'title', 'snippet', and 'trusted' keys.
         """
-        # OK. Kept function and docstrings.
+        if not self.config.WEB_SEARCH_ENABLED:
+            self.logger.warning("Web search disabled via WEB_SEARCH_ENABLED setting")
+            return []
+        
         try:
             search_url = (
                 f"https://www.googleapis.com/customsearch/v1"
                 f"?key={self.config.GOOGLE_API_KEY}"
                 f"&cx={self.config.GOOGLE_SEARCH_ENGINE_ID}"
-                f"&q={requests.utils.quote(query)}"  # URL-encode the query
-                f"&num={limit * 2}"  # Fetch extra results for filtering
+                f"&q={requests.utils.quote(query)}"
+                f"&num={limit * 2}"
             )
-            time.sleep(self.config.SCRAPER_RATE_LIMIT_DELAY) # sleep for the rate limit
+            time.sleep(self.config.SCRAPER_RATE_LIMIT_DELAY)
 
             response = requests.get(search_url, headers=self._get_headers())
-            logging.info(f"Google Search URL: {search_url}") # Log
-            response.raise_for_status()
+            self.logger.info(f"Google Search URL: {search_url}")
+            
+            # Add response validation
+            if response.status_code != 200:
+                self.logger.error(f"Google API Error: {response.status_code} - {response.text}")
+                return []
 
             results = response.json()
+            
+            # Check for API errors in response
+            if 'error' in results:
+                error_msg = results['error'].get('message', 'Unknown Google API error')
+                self.logger.error(f"Google API Error: {error_msg}")
+                return []
+
             urls = []
             filtered_domains = []
+            
+            # Add validation for items existence
+            search_items = results.get('items', [])
+            if not search_items:
+                self.logger.info("No search results found in API response")
+                return []
 
-            for item in results.get('items', []):  # Handle cases where 'items' is missing
-                url = item['link']
+            for item in search_items:
+                # Use get() with default to handle missing fields
+                url = item.get('link', '')
+                if not url:
+                    continue  # Skip items without valid URLs
+                
                 domain = urlparse(url).netloc
+                if not domain:
+                    continue  # Skip invalid URLs
 
                 # Enhanced domain validation
                 is_blocked = (
@@ -685,8 +706,8 @@ class WebScraper:
                 urls.append({
                     'url': url,
                     'domain': domain,
-                    'title': item.get('title', ''),  # Use .get() for safety
-                    'snippet': item.get('snippet', ''),
+                    'title': item.get('title', 'No title available'),
+                    'snippet': item.get('snippet', 'No description available'),
                     'trusted': domain in self.config.SCRAPER_TRUSTED_DOMAINS
                 })
 
@@ -717,15 +738,12 @@ class WebScraper:
     async def gather_articles_async(self, query: str, limit: int = 5, method: Optional[str] = None) -> List[str]:
         """
         Asynchronous version of gather_articles that uses asyncio for better performance.
-        
-        Args:
-            query (str): The search query
-            limit (int, optional): Maximum number of articles. Defaults to 5.
-            method (str, optional): The scraping method to use
-            
-        Returns:
-            List[str]: List of formatted article contents
         """
+        # Early exit if web search is disabled
+        if not self.config.WEB_SEARCH_ENABLED:
+            self.logger.warning("Web search disabled via WEB_SEARCH_ENABLED setting")
+            return []
+        
         self.logger.info(f"Starting async article gathering for query: '{query}'")
         
         # Create task ID if progress_tracker is available
