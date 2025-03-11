@@ -369,7 +369,7 @@ class AirweaveConnector(VectorDBConnector):
         """
         Get the vector store ID for use with OpenAI Assistants API.
         
-        For Airweave, this requires registering the collection with OpenAI first.
+        For Weaviate, this requires registering the collection with OpenAI first.
         
         Args:
             collection_name: Collection name
@@ -377,13 +377,34 @@ class AirweaveConnector(VectorDBConnector):
         Returns:
             str: Vector store ID compatible with OpenAI Assistants API
         """
-        # Check if we already have a registered ID
-        if collection_name in self.openai_vector_store_ids:
-            return self.openai_vector_store_ids[collection_name]
-        
-        # Otherwise, register with OpenAI
-        vector_store_id = self._register_with_openai(collection_name)
-        return vector_store_id
+        try:
+            # If this is a direct vector store ID, return it
+            if collection_name in self.vector_store_ids:
+                return collection_name
+                
+            # Check if we already have a registered ID for this collection
+            for db_type, connector in self.vector_db_connectors.items():
+                try:
+                    if connector.is_connected or connector.connect():
+                        vector_store_id = connector.get_vector_store_id(collection_name)
+                        if vector_store_id:
+                            if vector_store_id not in self.vector_store_ids:
+                                self.vector_store_ids.append(vector_store_id)
+                            return vector_store_id
+                except Exception as e:
+                    self.logger.error(f"Error getting vector store ID from {db_type}: {str(e)}")
+                    
+            # If we get here, we need to create a default one
+            vector_store_id = f"vs_{collection_name}_{int(time.time())}"
+            self.logger.warning(f"Created fallback vector store ID for {collection_name}: {vector_store_id}")
+            if vector_store_id not in self.vector_store_ids:
+                self.vector_store_ids.append(vector_store_id)
+            return vector_store_id
+            
+        except Exception as e:
+            self.logger.error(f"Error in get_vector_store_id: {str(e)}")
+            return f"vs_error_{int(time.time())}"
+    
     
     def _register_with_openai(self, collection_name: str) -> str:
         """

@@ -76,24 +76,12 @@ class LibrarianAgent(autogen.AssistantAgent):
                  vector_store_ids: List[str] = None, config: Any = None):
         """
         Initializes the LibrarianAgent with necessary configurations and connections.
-
-        Args:
-            name (str): Identifier for the agent.
-            llm_config (Dict): Configuration for the language model.
-            system_message (str): Base system message for the agent.
-            openai_assistant (Optional[Any]): Instance of OpenAI assistant.
-            assistant_id (str): Identifier for the OpenAI assistant.
-            vector_store_ids (List[str]): Identifiers for vector stores.
-            config (Config): Application configuration object.
-
-        Raises:
-            ValueError: If the OpenAI client or assistant verification fails.
         """
         super().__init__(name=name, llm_config=llm_config, system_message=system_message)
         
         self.openai_assistant = openai_assistant
         self.assistant_id = assistant_id
-        self.vector_store_ids = vector_store_ids
+        self.vector_store_ids = vector_store_ids or []
         self.config = config
         self.logger = logging.getLogger(__name__)
         self._executor = ThreadPoolExecutor(max_workers=5)
@@ -104,14 +92,32 @@ class LibrarianAgent(autogen.AssistantAgent):
             
         # Set up vector store connections
         self.vector_db_connectors = {}
+        
+        # Handle vector store connections differently
         if vector_store_ids:
-            for store_id in parse_vector_store_ids(vector_store_ids):
-                try:
-                    connector = get_connector(store_id)
-                    if connector:
-                        self.vector_db_connectors[store_id] = connector
-                except Exception as e:
-                    self.logger.error(f"Error connecting to vector store {store_id}: {str(e)}")
+            try:
+                # Get DB configuration
+                vector_db_config = getattr(config, 'VECTOR_DB_CONFIG', {}) if config else {}
+                
+                # Log available configuration
+                self.logger.info(f"Vector DB config: {vector_db_config.keys() if vector_db_config else 'None'}")
+                
+                # Connect to defined databases, not vector store IDs
+                if vector_db_config:
+                    for db_type, db_config in vector_db_config.items():
+                        try:
+                            self.logger.info(f"Connecting to vector database: {db_type}")
+                            connector = get_connector(db_type, db_config)
+                            self.vector_db_connectors[db_type] = connector
+                            self.logger.info(f"Successfully connected to {db_type}")
+                        except Exception as e:
+                            self.logger.error(f"Error connecting to vector store {db_type}: {str(e)}")
+                else:
+                    self.logger.warning("No vector database configuration found. Vector search capabilities will be limited.")
+                    
+            except Exception as e:
+                self.logger.error(f"Error initializing vector database connections: {str(e)}")
+                
 
     def _initialize_vector_db_connectors(self):
         """Initialize vector database connectors from configuration."""

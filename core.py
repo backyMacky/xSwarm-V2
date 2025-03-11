@@ -282,7 +282,45 @@ class Config:
         """Save settings for specific client IP"""
         if self.FORCE_DEFAULTS:
             return
+            
+        # Try saving to database first
+        try:
+            from database.db_config import get_db_session
+            from database.models import UserSettings
+            
+            session = get_db_session()
+            try:
+                # Check if settings already exist
+                user_settings = session.query(UserSettings).filter(UserSettings.client_ip == client_ip).first()
+                
+                if user_settings:
+                    # Update existing record
+                    user_settings.settings = settings
+                    user_settings.timestamp = datetime.now()
+                else:
+                    # Create new record
+                    user_settings = UserSettings(
+                        client_ip=client_ip,
+                        settings=settings,
+                        timestamp=datetime.now()
+                    )
+                    session.add(user_settings)
+                    
+                # Commit changes
+                session.commit()
+                logging.info(f"Saved settings to database for client {client_ip}")
+                return
+            except Exception as db_error:
+                session.rollback()
+                logging.error(f"Error saving settings to database: {str(db_error)}")
+            finally:
+                session.close()
+        except ImportError:
+            logging.warning("Database modules not available, falling back to file storage")
+        except Exception as e:
+            logging.error(f"Error with database connection: {str(e)}")
         
+        # Fall back to file storage
         # Ensure settings directory exists
         if not os.path.exists('user_settings'):
             os.makedirs('user_settings')
@@ -298,8 +336,10 @@ class Config:
             }
             with open(settings_file, 'w', encoding='utf-8') as f:
                 json.dump(save_data, f, indent=2)
+            logging.info(f"Saved settings to file for client {client_ip}")
         except Exception as e:
-            logging.error(f"Error saving settings: {str(e)}")
+            logging.error(f"Error saving settings to file: {str(e)}")
+
     
     def update_settings(self, settings: Dict):
         """Update configuration settings"""
