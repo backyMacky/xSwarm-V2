@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Agent Workflow Builder</title>
+    <style>
+        .workflow-container {
+            display: grid;
+            grid-template-columns: 250px 1fr;
+            height: 100vh;
+            background: #f9fafb;
+        }
+
+        .sidebar {
+            background: white;
+            border-right: 1px solid #e5e7eb;
+            padding: 1rem;
+            overflow-y: auto;
+        }
+
+        .workflow-canvas {
+            position: relative;
+            overflow: hidden;
+            padding: 1rem;
+        }
+
+        .component-item {
+            padding: 0.75rem;
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            margin-bottom: 0.5rem;
+            cursor: move;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            position: relative;
+        }
+
+        .component-item.dragging {
+            opacity: 0.5;
+        }
+
+        .node {
+            position: absolute;
+            min-width: 150px;
+            padding: 1rem;
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .node-endpoint {
+            width: 12px;
+            height: 12px;
+            background: #3b82f6;
+            border-radius: 50%;
+            position: absolute;
+        }
+
+        .node-endpoint-top {
+            top: -6px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .node-endpoint-bottom {
+            bottom: -6px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .workflow-connection {
+            stroke: #3b82f6;
+            stroke-width: 2;
+            fill: none;
+        }
+
+        .workflow-toolbar {
+            position: absolute;
+            top: 1rem;
+            left: 1rem;
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            padding: 0.5rem;
+            display: flex;
+            gap: 0.5rem;
+            z-index: 10;
+        }
+
+        .properties-panel {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            width: 300px;
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            z-index: 10;
+            display: none;
+        }
+
+        .properties-panel.active {
+            display: block;
+        }
+
+        .minimap {
+            position: absolute;
+            bottom: 1rem;
+            right: 1rem;
+            width: 200px;
+            height: 150px;
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            z-index: 10;
+        }
+
+        .notification-container {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 50;
+        }
+
+        .notification {
+            background: white;
+            border-left: 4px solid #3b82f6;
+            padding: 1rem;
+            margin-bottom: 0.5rem;
+            border-radius: 0.25rem;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .loading {
+            position: fixed;
+            inset: 0;
+            background: rgba(255,255,255,0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #e5e7eb;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="workflow-builder" class="workflow-container">
+        <div class="sidebar">
+            <!-- Component Categories -->
+            <div class="component-category">
+                <h3 class="text-lg font-semibold mb-4">Agents</h3>
+                <div class="space-y-3">
+                    <!-- Agent components will be dynamically added here -->
+                </div>
+            </div>
+        </div>
+
+        <div id="workflow-canvas" class="workflow-canvas">
+            <!-- Toolbar -->
+            <div class="workflow-toolbar">
+                <button title="Zoom In">+</button>
+                <button title="Zoom Out">-</button>
+                <button title="Fit">⊡</button>
+                <div class="border-r border-gray-300 h-6 mx-2"></div>
+                <button title="Undo">↩</button>
+                <button title="Redo">↪</button>
+                <div class="border-r border-gray-300 h-6 mx-2"></div>
+                <button title="Save">💾</button>
+                <button title="Load">📂</button>
+            </div>
+
+            <!-- Connections Layer -->
+            <svg id="connections-layer">
+                <!-- Connections will be drawn here -->
+            </svg>
+
+            <!-- Properties Panel -->
+            <div id="properties-panel" class="properties-panel">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-lg font-semibold">Node Properties</h3>
+                    <button class="close-panel">×</button>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <label>Name</label>
+                        <input type="text" class="node-name">
+                    </div>
+                    <div>
+                        <label>Type</label>
+                        <select class="node-type"></select>
+                    </div>
+                    <div>
+                        <label>Description</label>
+                        <textarea class="node-description"></textarea>
+                    </div>
+                    <div id="node-specific-properties">
+                        <!-- Dynamic properties will be added here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Minimap -->
+            <div id="minimap" class="minimap"></div>
+        </div>
+    </div>
+
+    <!-- Notification Container -->
+    <div id="notification-container" class="notification-container"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading hidden">
+        <div class="loading-spinner"></div>
+    </div>
+
+    <script>
+        // Main workflow builder logic will be initialized here
+        document.addEventListener('DOMContentLoaded', function() {
+            // Initialize workflow builder when Flow mode is selected
+            const workflowBuilder = {
+                nodes: new Map(),
+                connections: new Set(),
+                selectedNode: null,
+                isDragging: false,
+                offset: { x: 0, y: 0 },
+                
+                init() {
+                    this.initDragAndDrop();
+                    this.initToolbar();
+                    this.initPropertiesPanel();
+                    this.loadAgents();
+                },
+
+                initDragAndDrop() {
+                    const components = document.querySelectorAll('.component-item');
+                    const canvas = document.getElementById('workflow-canvas');
+
+                    components.forEach(component => {
+                        component.addEventListener('dragstart', this.handleDragStart.bind(this));
+                        component.addEventListener('dragend', this.handleDragEnd.bind(this));
+                    });
+
+                    canvas.addEventListener('dragover', this.handleDragOver.bind(this));
+                    canvas.addEventListener('drop', this.handleDrop.bind(this));
+                },
+
+                // Additional methods will be implemented here
+            };
+
+            // Initialize if Flow mode is selected
+            if (document.querySelector('#analysisMode').value === 'flow') {
+                workflowBuilder.init();
+            }
+        });
+    </script>
+</body>
+</html>

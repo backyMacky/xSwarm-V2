@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AI Agent Workflow Builder</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.12.1/jquery-ui.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.12.1/jquery-ui.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/lodash.js/4.17.21/lodash.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/backbone.js/1.4.1/backbone-min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jointjs/3.6.4/joint.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/jointjs/3.6.4/joint.min.css">
+
+    
+    <style>
+        .gradient-bg {
+            background: linear-gradient(120deg, #84fab0 0%, #8fd3f4 100%);
+            min-height: 100vh;
+        }
+
+        .workflow-container { 
+            display: flex; 
+            height: calc(100vh - 64px);
+            overflow: hidden; 
+        }
+
+        .sidebar { 
+            width: 300px; 
+            background: rgba(255, 255, 255, 0.95);
+            border-right: 1px solid rgba(229, 231, 235, 0.5);
+            padding: 1rem;
+            overflow-y: auto;
+        }
+
+        .workflow-canvas { 
+            flex: 1; 
+            position: relative;
+            background: #f9fafb;
+        }
+
+        .agent-card {
+            padding: 0.75rem;
+            margin-bottom: 0.75rem;
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            cursor: move;
+            transition: all 0.2s ease;
+        }
+
+        .agent-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .port-label {
+            pointer-events: none;
+            font-size: 10px;
+        }
+
+        .joint-type-standard-rect {
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));
+        }
+
+        .joint-link {
+            pointer-events: none;
+        }
+
+        .joint-link.interactive {
+            pointer-events: auto;
+        }
+
+        .sticky-header {
+            position: sticky;
+            top: 0;
+            z-index: 40;
+            backdrop-filter: blur(8px);
+            background: rgba(255, 255, 255, 0.9);
+            border-bottom: 1px solid rgba(209, 213, 219, 0.3);
+        }
+
+        .notification {
+            position: fixed;
+            right: 1rem;
+            top: 1rem;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            background: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="gradient-bg">
+    <!-- Header -->
+    <header class="sticky-header px-6 py-4">
+        <div class="flex justify-between items-center">
+            <div class="flex items-center space-x-4">
+                <h1 class="text-xl font-bold text-gray-800">AI Agent Workflow Builder</h1>
+                <span class="px-2 py-1 text-sm bg-blue-100 text-blue-800 rounded-full">Pro</span>
+            </div>
+            <div class="flex items-center space-x-4">
+                <button id="saveWorkflow" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                    Save Workflow
+                </button>
+                <button id="loadWorkflow" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors">
+                    Load Workflow
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <div class="workflow-container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="mb-4">
+                <input type="text" 
+                       placeholder="Search agents..." 
+                       class="w-full px-4 py-2 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-400">
+            </div>
+
+            <div id="agentList">
+                <!-- Sample Agents -->
+                <div class="agent-card" data-agent="keyword_analyst">
+                    <h3 class="font-semibold text-gray-800">Keyword Analyst</h3>
+                    <p class="text-sm text-gray-600 mt-1">Analyzes keywords and metadata</p>
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">analysis</span>
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">metadata</span>
+                    </div>
+                </div>
+
+                <div class="agent-card" data-agent="web_researcher">
+                    <h3 class="font-semibold text-gray-800">Web Researcher</h3>
+                    <p class="text-sm text-gray-600 mt-1">Conducts web research and validation</p>
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">research</span>
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">validation</span>
+                    </div>
+                </div>
+
+                <div class="agent-card" data-agent="data_scientist">
+                    <h3 class="font-semibold text-gray-800">Data Scientist</h3>
+                    <p class="text-sm text-gray-600 mt-1">Analyzes data and validates compliance</p>
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">analysis</span>
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">data</span>
+                    </div>
+                </div>
+
+                <div class="agent-card" data-agent="legal_advisor">
+                    <h3 class="font-semibold text-gray-800">Legal Advisor</h3>
+                    <p class="text-sm text-gray-600 mt-1">Reviews legal compliance and risks</p>
+                    <div class="flex flex-wrap gap-1 mt-2">
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">legal</span>
+                        <span class="text-xs px-2 py-1 bg-blue-50 text-blue-600 rounded-full">compliance</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+		
+		<!-- Floating Help Button -->
+<button id="helpButton" class="fixed bottom-4 right-4 bg-blue-600 text-white p-4 rounded-full shadow-lg hover:bg-blue-700 z-50">
+    ?
+</button>
+
+<!-- Help Modal -->
+<div id="helpModal" class="hidden fixed inset-0 bg-gray-800 bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white p-6 rounded-lg shadow-lg w-3/4 max-w-2xl">
+        <h2 class="text-xl font-bold mb-4">Documentation</h2>
+        <p class="text-gray-700">Here is the contextual help related to the section you're working on.</p>
+        <button onclick="toggleHelp()" class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+            Close
+        </button>
+    </div>
+</div>
+
+<script>
+    function toggleHelp() {
+        const helpModal = document.getElementById('helpModal');
+        helpModal.classList.toggle('hidden');
+    }
+
+    document.getElementById('helpButton').addEventListener('click', toggleHelp);
+</script>
+
+        <!-- Canvas -->
+        <div id="workflow-canvas" class="workflow-canvas"></div>
+    </div>
+
+    <script>
+        // Initialize JointJS graph and paper
+        const graph = new joint.dia.Graph();
+        const paper = new joint.dia.Paper({
+            el: document.getElementById('workflow-canvas'),
+            model: graph,
+            width: '100%',
+            height: '100%',
+            gridSize: 10,
+            drawGrid: true,
+            background: { color: '#f9fafb' },
+            interactive: { vertexAdd: false },
+            defaultLink: () => new joint.shapes.standard.Link({
+                attrs: {
+                    line: {
+                        stroke: '#2563eb',
+                        strokeWidth: 2,
+                        targetMarker: { type: 'path', d: 'M 10 -5 0 0 10 5 Z' }
+                    }
+                },
+                router: { name: 'manhattan' },
+                connector: { name: 'rounded' }
+            }),
+            validateConnection: function(cellViewS, magnetS, cellViewT, magnetT, end, linkView) {
+                return (magnetS !== magnetT) && (cellViewS !== cellViewT);
+            }
+        });
+
+        // Initialize draggable agents
+        $('.agent-card').draggable({
+            helper: 'clone',
+            appendTo: 'body',
+            zIndex: 1000,
+            revert: 'invalid',
+            start: function(event, ui) {
+                ui.helper.addClass('shadow-lg');
+            }
+        });
+
+        // Make canvas droppable
+        $('#workflow-canvas').droppable({
+            accept: '.agent-card',
+            drop: function(event, ui) {
+                const agentType = ui.helper.data('agent');
+                const position = {
+                    x: event.pageX - $(this).offset().left,
+                    y: event.pageY - $(this).offset().top
+                };
+                createAgent(agentType, position);
+            }
+        });
+
+        // Create agent node
+        function createAgent(type, position) {
+            const rect = new joint.shapes.standard.Rectangle({
+                position: position,
+                size: { width: 180, height: 80 },
+                attrs: {
+                    body: {
+                        fill: 'white',
+                        stroke: '#e5e7eb',
+                        strokeWidth: 1,
+                        rx: 8,
+                        ry: 8
+                    },
+                    label: {
+                        text: type.replace(/_/g, ' ').toUpperCase(),
+                        fill: '#1f2937',
+                        fontSize: 12,
+                        fontWeight: 'bold'
+                    }
+                },
+                ports: {
+                    groups: {
+                        input: {
+                            position: 'left',
+                            attrs: {
+                                circle: {
+                                    fill: '#fff',
+                                    stroke: '#2563eb',
+                                    r: 6,
+                                    magnet: true
+                                },
+                                text: {
+                                    fill: '#6b7280',
+                                    fontSize: 10
+                                }
+                            },
+                            label: {
+                                position: 'left',
+                                offset: 15
+                            }
+                        },
+                        output: {
+                            position: 'right',
+                            attrs: {
+                                circle: {
+                                    fill: '#fff',
+                                    stroke: '#2563eb',
+                                    r: 6,
+                                    magnet: true
+                                },
+                                text: {
+                                    fill: '#6b7280',
+                                    fontSize: 10
+                                }
+                            },
+                            label: {
+                                position: 'right',
+                                offset: 15
+                            }
+                        }
+                    },
+                    items: [
+                        { group: 'input', id: 'input' },
+                        { group: 'output', id: 'output' }
+                    ]
+                }
+            });
+
+            graph.addCell(rect);
+            showNotification(`Added ${type} agent to workflow`);
+        }
+
+        // Show notification
+        function showNotification(message, type = 'info') {
+            const notification = $(`
+                <div class="notification ${type}">
+                    <p class="text-sm">${message}</p>
+                </div>
+            `);
+            
+            $('body').append(notification);
+            setTimeout(() => {
+                notification.fadeOut(300, function() {
+                    $(this).remove();
+                });
+            }, 3000);
+        }
+
+        // Save workflow
+        $('#saveWorkflow').click(function() {
+            const workflow = graph.toJSON();
+            localStorage.setItem('workflow', JSON.stringify(workflow));
+            showNotification('Workflow saved successfully');
+        });
+
+        // Load workflow
+        $('#loadWorkflow').click(function() {
+            const workflow = localStorage.getItem('workflow');
+            if (workflow) {
+                graph.fromJSON(JSON.parse(workflow));
+                showNotification('Workflow loaded successfully');
+            }
+        });
+    </script>
+</body>
+</html>

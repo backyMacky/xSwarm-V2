@@ -1,0 +1,590 @@
+{
+  "global_state": {},
+  "component_states": {
+    "api_documentation": {
+      "docs": {
+        "api_version": "2.0",
+        "generation_time": "2025-03-08T21:23:35.494825",
+        "endpoints": {
+          "/api/analyze": {
+            "description": "Run a multi-agent analysis on a project brief",
+            "methods": [
+              "POST"
+            ],
+            "parameters": {
+              "project_brief": {
+                "type": "string",
+                "description": "The main description of the project to analyze",
+                "required": true
+              },
+              "focus_areas": {
+                "type": "array",
+                "description": "List of specific areas to focus on",
+                "required": false
+              },
+              "mode": {
+                "type": "string",
+                "description": "Analysis mode (project, swot, marketing, sales, financial, risk)",
+                "default": "project",
+                "required": false
+              },
+              "model": {
+                "type": "string",
+                "description": "AI model to use for analysis",
+                "required": false
+              },
+              "temperature": {
+                "type": "number",
+                "description": "Temperature setting for the AI model (0.0-1.0)",
+                "required": false
+              }
+            },
+            "returns": {
+              "type": "object/string",
+              "description": "Analysis results or error information"
+            },
+            "example": {
+              "request": {
+                "project_brief": "Develop a mobile app for tracking fitness activities",
+                "focus_areas": [
+                  "market analysis",
+                  "technical feasibility",
+                  "monetization"
+                ],
+                "mode": "project"
+              },
+              "response": {
+                "status": "success",
+                "result": "<HTML content with analysis results>"
+              }
+            }
+          },
+          "/api/feedback": {
+            "description": "Provide feedback on an existing analysis",
+            "methods": [
+              "POST"
+            ],
+            "parameters": {
+              "feedback": {
+                "type": "string",
+                "description": "User feedback to incorporate",
+                "required": true
+              },
+              "conversation_id": {
+                "type": "string",
+                "description": "ID of the conversation to continue",
+                "required": true
+              }
+            },
+            "returns": {
+              "type": "string",
+              "description": "HTML content with updated analysis"
+            }
+          },
+          "/api/settings": {
+            "description": "Get or update user settings",
+            "methods": [
+              "GET",
+              "POST"
+            ],
+            "parameters": {
+              "model": {
+                "type": "string",
+                "description": "AI model to use",
+                "required": false
+              },
+              "temperature": {
+                "type": "number",
+                "description": "Temperature setting (0.0-1.0)",
+                "required": false
+              },
+              "max_round": {
+                "type": "integer",
+                "description": "Maximum conversation rounds",
+                "required": false
+              },
+              "webSearch": {
+                "type": "boolean",
+                "description": "Enable web search",
+                "required": false
+              },
+              "financialApi": {
+                "type": "boolean",
+                "description": "Enable financial API",
+                "required": false
+              },
+              "includeCitations": {
+                "type": "boolean",
+                "description": "Include citations in results",
+                "required": false
+              }
+            },
+            "returns": {
+              "type": "object",
+              "description": "Current settings or status of update operation"
+            }
+          },
+          "/api/documentation": {
+            "description": "Get API documentation",
+            "methods": [
+              "GET"
+            ],
+            "parameters": {},
+            "returns": {
+              "type": "object",
+              "description": "API documentation with endpoints, methods, and parameters"
+            }
+          }
+        },
+        "methods": {
+          "__init__": {
+            "signature": "__init__(config: core.Config)",
+            "description": "Initializes the BusinessAnalyzer with the given configuration.",
+            "parameters": {
+              "config": {
+                "type": "Config",
+                "description": "Configuration settings for the analyzer."
+              }
+            }
+          },
+          "add_source_citation": {
+            "signature": "add_source_citation(marker: str, file_id: str)",
+            "description": "Adds a new source citation mapping.",
+            "parameters": {
+              "marker": {
+                "type": "str",
+                "description": "The marker"
+              },
+              "identifier": {
+                "type": "e.g., '4:0').\n    file_id (str",
+                "description": "The corresponding file ID."
+              }
+            }
+          },
+          "apply_sanitization": {
+            "signature": "apply_sanitization(project_brief: str, focus_areas: Optional[List[str]] = None) -> Dict[str, Any]",
+            "description": "Wrapper function to apply sanitization and prepare results for the web interface.",
+            "parameters": {
+              "project_brief": {
+                "type": "str",
+                "description": "Raw project brief input"
+              },
+              "focus_areas": {
+                "type": "Optional[List[str]]",
+                "description": "List of focus areas"
+              }
+            }
+          },
+          "create_analysis_prompt": {
+            "signature": "create_analysis_prompt(project_brief: str, focus_areas: List[str], mode: str = 'project') -> Dict[str, str]",
+            "description": "Creates the initial analysis prompt and system context for the multi-agent analysis.",
+            "parameters": {
+              "project_brief": {
+                "type": "str",
+                "description": "The main description of the project."
+              }
+            }
+          },
+          "gather_web_articles": {
+            "signature": "gather_web_articles(project_brief: str, focus_areas: List[str], limit: int = None) -> List[str]",
+            "description": "Gathers web articles related to the project brief by analyzing keywords\nand performing a refined search based on extracted themes.",
+            "parameters": {
+              "project_brief": {
+                "type": "str",
+                "description": "The main description of the project."
+              },
+              "focus_areas": {
+                "type": "List[str]",
+                "description": "Focus areas to consider when gathering articles."
+              },
+              "limit": {
+                "type": "int, optional",
+                "description": "Maximum number of articles to gather per keyword.\n                         If None, uses the value from config.MAX_ARTICLES."
+              }
+            }
+          },
+          "generate_api_documentation": {
+            "signature": "generate_api_documentation() -> Dict",
+            "description": "Generate API documentation for the BusinessAnalyzer class and related components.\nResults are automatically cached for 24 hours.",
+            "parameters": {}
+          },
+          "log_message": {
+            "signature": "log_message(message: str)",
+            "description": "Logs a message through the event system.",
+            "parameters": {
+              "message": {
+                "type": "str",
+                "description": "The message to log."
+              }
+            }
+          },
+          "run_analysis": {
+            "signature": "run_analysis(project_brief: str, focus_areas: Optional[List[str]] = None, mode: str = 'project', model: str = None, temperature: float = None, max_round: int = None) -> Union[str, Dict]",
+            "description": "Runs a multi-agent analysis on the given project brief.",
+            "parameters": {
+              "project_brief": {
+                "type": "str",
+                "description": "The main description of the project."
+              },
+              "focus_areas": {
+                "type": "Optional[List[str]], optional",
+                "description": "List of specific areas to focus on in the analysis."
+              },
+              "mode": {
+                "type": "str, optional",
+                "description": "Analysis mode. One of 'project', 'swot', 'marketing', 'sales', 'financial', or 'risk'."
+              },
+              "model": {
+                "type": "str, optional",
+                "description": "Override the AI model specified in config."
+              },
+              "temperature": {
+                "type": "float, optional",
+                "description": "Override the temperature specified in config."
+              },
+              "max_round": {
+                "type": "int, optional",
+                "description": "Maximum number of conversation rounds."
+              }
+            }
+          },
+          "sanitize_project_brief": {
+            "signature": "sanitize_project_brief(project_brief: str, focus_areas: Optional[List[str]] = None) -> Tuple[str, List[str], List[str]]",
+            "description": "Comprehensive prompt injection sanitization for project briefs and focus areas.\nImplements multi-layer validation, content analysis, and threat detection\nwhile maintaining business context integrity.",
+            "parameters": {
+              "project_brief": {
+                "type": "str",
+                "description": "Raw project brief input to sanitize"
+              },
+              "focus_areas": {
+                "type": "Optional[List[str]]",
+                "description": "List of focus areas to sanitize"
+              }
+            }
+          },
+          "save_user_settings": {
+            "signature": "save_user_settings()",
+            "description": "Returns the JavaScript code that manages the client-side user settings functionality.",
+            "parameters": {
+              "config": {
+                "type": "Config",
+                "description": "Configuration object (required for interface consistency, though not directly used)."
+              }
+            }
+          },
+          "setup_agents": {
+            "signature": "setup_agents(selected_agents: List[Dict]) -> bool",
+            "description": "Sets up the selected agents for analysis based on user selection.\nThis method:\n1. Loads agent definitions from the configuration file\n2. Validates each selected agent against available definitions\n3. Creates agent instances using AgentFactory\n4. Adds successfully created agents to the agent pool\nArgs:\n    selected_agents (List[Dict]): List of dictionaries containing:\n        - name (str): Name of the agent to create\n        - version (str, optional): Specific version of the agent",
+            "parameters": {
+              "selected_agents": {
+                "type": "List[Dict]",
+                "description": "List of dictionaries"
+              },
+              "name": {
+                "type": "str",
+                "description": "Name of the agent to create\n        -"
+              },
+              "version": {
+                "type": "str, optional",
+                "description": "Specific version of the agent"
+              }
+            }
+          }
+        }
+      },
+      "current_docs": {
+        "status": "success",
+        "documentation": {
+          "description": "Integrated business analysis API with multi-stage sanitization",
+          "endpoints": {
+            "/api/analyze": {
+              "description": "Core analysis pipeline with integrated sanitization",
+              "methods": [
+                "POST"
+              ],
+              "parameters": {
+                "project_brief": {
+                  "description": "Input text for analysis",
+                  "validation": {
+                    "min_length": 50,
+                    "max_length": 8000,
+                    "allowed_tags": [
+                      "b",
+                      "i",
+                      "ul",
+                      "li"
+                    ],
+                    "char_blacklist": [
+                      "<",
+                      ">",
+                      "{",
+                      "}",
+                      "\\"
+                    ],
+                    "content_checks": "7-stage validation process"
+                  },
+                  "required": true
+                },
+                "mode": {
+                  "description": "Analysis type",
+                  "options": [
+                    "project",
+                    "swot",
+                    "financial",
+                    "risk"
+                  ],
+                  "default": "project"
+                }
+              },
+              "examples": {
+                "basic": {
+                  "request": {
+                    "project_brief": "Eco-friendly packaging startup",
+                    "mode": "project"
+                  },
+                  "response": {
+                    "status": "success",
+                    "result": "<HTML analysis output>",
+                    "sanitized": true,
+                    "warnings": [
+                      "Removed 2 special characters"
+                    ]
+                  }
+                }
+              }
+            },
+            "/api/sanitize": {
+              "description": "Security-focused input sanitization for project briefs",
+              "methods": [
+                "POST"
+              ],
+              "parameters": {
+                "project_brief": {
+                  "description": "Input text to sanitize",
+                  "validation": {
+                    "min_length": 50,
+                    "max_length": 8000,
+                    "allowed_tags": [
+                      "b",
+                      "i",
+                      "ul",
+                      "li"
+                    ],
+                    "char_blacklist": [
+                      "<",
+                      ">",
+                      "{",
+                      "}",
+                      "\\"
+                    ],
+                    "content_checks": "7-stage validation process"
+                  },
+                  "required": true
+                },
+                "focus_areas": {
+                  "description": "List of business domains or stock tickers",
+                  "type": "array",
+                  "required": false
+                }
+              },
+              "examples": {
+                "basic": {
+                  "request": {
+                    "project_brief": "Eco-friendly packaging startup",
+                    "focus_areas": [
+                      "sustainability",
+                      "retail"
+                    ]
+                  },
+                  "response": {
+                    "status": "success",
+                    "sanitized_brief": "Eco-friendly packaging startup",
+                    "warnings": [
+                      "Removed 0 special characters"
+                    ],
+                    "sanitized": true
+                  }
+                }
+              }
+            },
+            "/api/feedback": {
+              "description": "User feedback collection for analysis results",
+              "methods": [
+                "POST"
+              ],
+              "parameters": {
+                "analysis_id": {
+                  "description": "ID of the analysis to provide feedback for",
+                  "required": true
+                },
+                "rating": {
+                  "description": "User satisfaction rating",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 5,
+                  "required": true
+                },
+                "comments": {
+                  "description": "Detailed feedback comments",
+                  "required": false
+                }
+              },
+              "examples": {
+                "basic": {
+                  "request": {
+                    "analysis_id": "a1b2c3d4",
+                    "rating": 4,
+                    "comments": "Very helpful analysis"
+                  },
+                  "response": {
+                    "status": "success",
+                    "message": "Feedback recorded successfully"
+                  }
+                }
+              }
+            },
+            "/api/settings": {
+              "description": "User configuration settings for analysis behavior",
+              "methods": [
+                "GET",
+                "POST"
+              ],
+              "parameters": {
+                "model": {
+                  "description": "AI model to use for analysis",
+                  "options": [
+                    "default",
+                    "advanced",
+                    "specialized"
+                  ],
+                  "required": false
+                },
+                "temperature": {
+                  "description": "Creativity level for analysis",
+                  "type": "float",
+                  "min": 0.0,
+                  "max": 1.0,
+                  "required": false
+                },
+                "max_rounds": {
+                  "description": "Maximum conversation rounds",
+                  "type": "integer",
+                  "min": 1,
+                  "max": 10,
+                  "required": false
+                }
+              },
+              "examples": {
+                "get": {
+                  "request": {},
+                  "response": {
+                    "status": "success",
+                    "settings": {
+                      "model": "default",
+                      "temperature": 0.7,
+                      "max_rounds": 3
+                    }
+                  }
+                },
+                "update": {
+                  "request": {
+                    "model": "advanced",
+                    "temperature": 0.8
+                  },
+                  "response": {
+                    "status": "success",
+                    "message": "Settings updated successfully"
+                  }
+                }
+              }
+            }
+          },
+          "common_parameters": {
+            "model": {
+              "description": "AI model selection",
+              "validation": "Must match active provider's model list"
+            },
+            "temperature": {
+              "description": "Creativity control (0.0-1.0)",
+              "validation": "Sanitized to 0.1-0.9 range"
+            },
+            "focus_areas": {
+              "description": "Analysis focus points",
+              "validation": "Validated through sanitize_project_brief() checks"
+            }
+          },
+          "error_examples": {
+            "validation_error": {
+              "status": "error",
+              "error": "Brief contains prohibited patterns",
+              "error_html": "<div class=\"bg-red-50 border-l-4 border-red-400 p-4 mb-4\"><div class=\"flex\"><div class=\"flex-shrink-0\"><svg class=\"h-5 w-5 text-red-400\" viewBox=\"0 0 20 20\" fill=\"currentColor\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z\" clip-rule=\"evenodd\"/></svg></div><div class=\"ml-3\"><div class=\"mt-2 text-sm text-red-700\">Invalid content detected</div></div></div></div>",
+              "sanitized": false,
+              "warnings": [
+                "Potential security risk blocked"
+              ]
+            },
+            "rate_limit": {
+              "status": "error",
+              "error": "Too many requests",
+              "error_html": "<div class=\"bg-red-50 border-l-4 border-red-400 p-4 mb-4\"><div class=\"flex\"><div class=\"flex-shrink-0\"><svg class=\"h-5 w-5 text-red-400\" viewBox=\"0 0 20 20\" fill=\"currentColor\"><path fill-rule=\"evenodd\" d=\"M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z\" clip-rule=\"evenodd\"/></svg></div><div class=\"ml-3\"><div class=\"mt-2 text-sm text-red-700\">Rate limit exceeded</div></div></div></div>",
+              "sanitized": true,
+              "warnings": [
+                "High request frequency detected"
+              ]
+            }
+          },
+          "search": {
+            "parameters": [
+              {
+                "name": "q",
+                "description": "Full-text search across endpoints and parameters"
+              },
+              {
+                "name": "filter",
+                "description": "Filter by endpoint category (analysis|sanitization|feedback)"
+              }
+            ]
+          },
+          "class_methods": {
+            "run_analysis": {
+              "description": "Core analysis pipeline with multi-agent collaboration",
+              "parameters": {
+                "project_brief": "Input text for analysis (sanitized automatically)",
+                "focus_areas": "Optional list of business domains to focus on",
+                "mode": "Analysis type (project, swot, financial, risk)",
+                "model": "AI model configuration",
+                "temperature": "Creativity level (0.0-1.0)",
+                "max_round": "Maximum conversation rounds"
+              },
+              "returns": "Analysis results in HTML format with agent insights"
+            },
+            "sanitize_project_brief": {
+              "description": "Security sanitization for project briefs",
+              "parameters": {
+                "project_brief": "Raw input text to sanitize",
+                "focus_areas": "Optional list of business domains or tickers"
+              },
+              "returns": "Tuple of (sanitized_text, warnings, errors)"
+            },
+            "apply_sanitization": {
+              "description": "Full sanitization with HTML error formatting",
+              "parameters": {
+                "project_brief": "Raw input text to sanitize",
+                "focus_areas": "Optional list of business domains or tickers"
+              },
+              "returns": "Dict with sanitized content and status information"
+            },
+            "setup_agents": {
+              "description": "Configure analysis agents for collaboration",
+              "parameters": {
+                "selected_agents": "List of agent configurations to use"
+              },
+              "returns": "Boolean indicating setup success"
+            }
+          }
+        }
+      }
+    }
+  },
+  "timestamp": "2025-03-10T23:09:25.281830"
+}
