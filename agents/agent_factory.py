@@ -51,33 +51,54 @@ class AgentFactory:
     @classmethod
     def load_and_validate_agents(cls) -> List[Dict]:
         """
-        Loads and validates agent definitions from the configuration file.
-        
-        This method performs comprehensive validation including:
-        - File existence and JSON format validation
-        - Required field presence and type checking
-        - Metadata validation
-        - Function map validation if present
-        
+        Loads and validates agent definitions from the database or falls back to the configuration file.
+
         Returns:
             List[Dict]: List of validated agent definitions
-            
-        Raises:
-            FileNotFoundError: If the agent configuration file is not found
-            json.JSONDecodeError: If the configuration file contains invalid JSON
-            Exception: For other unexpected errors during loading/validation
         """
         logger = logging.getLogger(__name__)
-        logger.info(f"Loading agent definitions from {cls.AGENT_FILE}")
-        
+
         try:
+            # Try to load from database first
+            from database.db_config import get_db_session
+            from database.models import Agent
+
+            session = get_db_session()
+            try:
+                db_agents = Agent.get_all(session)
+                if db_agents:
+                    agents = []
+                    for agent in db_agents:
+                        agent_dict = {
+                            'name': agent.name,
+                            'version': agent.version,
+                            'metadata': agent.metadata,
+                            'system_message': agent.system_message,
+                            'function_map': agent.function_map,
+                            'api_config': agent.api_config,
+                            '_metadata': {
+                                'last_validated': datetime.now().isoformat(),
+                                'validation_status': 'valid',
+                                'source': 'database'
+                            }
+                        }
+                        agents.append(agent_dict)
+
+                    logger.info(f"Loaded {len(agents)} agent definitions from the database")
+                    return agents
+            except Exception as db_error:
+                logger.warning(f"Database agent loading failed: {str(db_error)}, falling back to file")
+            finally:
+                session.close()
+
+            # Fall back to file-based loading if database failed or returned no agents
             if not os.path.exists(cls.AGENT_FILE):
                 logger.error(f"Agent configuration file not found: {cls.AGENT_FILE}")
                 raise FileNotFoundError(f"Agent configuration file not found: {cls.AGENT_FILE}")
 
             with open(cls.AGENT_FILE, 'r', encoding='utf-8') as f:
                 agents = json.load(f)
-                
+
             validated_agents = []
             for agent in agents:
                 try:
@@ -85,7 +106,8 @@ class AgentFactory:
                         # Add timestamp for tracking
                         agent['_metadata'] = {
                             'last_validated': datetime.now().isoformat(),
-                            'validation_status': 'valid'
+                            'validation_status': 'valid',
+                            'source': 'file'
                         }
                         validated_agents.append(agent)
                     else:
@@ -93,10 +115,10 @@ class AgentFactory:
                 except Exception as validation_error:
                     logger.error(f"Error validating agent {agent.get('name', 'unknown')}: {str(validation_error)}")
                     continue
-                    
-            logger.info(f"Successfully loaded and validated {len(validated_agents)} agent definitions")
+
+            logger.info(f"Successfully loaded and validated {len(validated_agents)} agent definitions from file")
             return validated_agents
-            
+
         except json.JSONDecodeError as e:
             error_msg = f"Invalid JSON in agent configuration file: {str(e)}"
             logger.error(error_msg)
@@ -105,6 +127,7 @@ class AgentFactory:
             error_msg = f"Unexpected error loading agent definitions: {str(e)}"
             logger.error(error_msg)
             raise
+
 
     @staticmethod
     def validate_agent(agent: Dict) -> bool:
@@ -344,23 +367,13 @@ class AgentFactory:
     @classmethod
     def save_agents(cls, agents: List[Dict]) -> bool:
         """
-        Saves agent definitions back to the configuration file.
-        
-        This method implements:
-        - Pre-save validation of all agents
-        - Atomic file writing
-        - Backup creation
-        - Error recovery
+        Saves agent definitions to the database and optionally to the configuration file as backup.
         
         Args:
             agents (List[Dict]): List of agent definitions to save
             
         Returns:
             bool: True if save successful, False otherwise
-            
-        Raises:
-            IOError: If file operations fail
-            ValueError: If agent validation fails
         """
         logger = logging.getLogger(__name__)
         
@@ -386,20 +399,40 @@ class AgentFactory:
             
             if not validated_agents:
                 raise ValueError("No valid agents to save")
+            
+            # Save to database
+            try:
+                from database.db_config import get_db_session
+                from database.models import Agent
                 
-            # Create backup of existing file
-            if os.path.exists(cls.AGENT_FILE):
-                backup_path = f"{cls.AGENT_FILE}.bak"
-                os.replace(cls.AGENT_FILE, backup_path)
-                logger.info(f"Created backup at {backup_path}")
-            
-            # Write new file atomically
-            temp_path = f"{cls.AGENT_FILE}.tmp"
-            with open(temp_path, 'w', encoding='utf-8') as f:
-                json.dump(validated_agents, f, indent=4)
-            os.replace(temp_path, cls.AGENT_FILE)
-            
-            logger.info(f"Successfully saved {len(validated_agents)} agent definitions")
+                session = get_db_session()
+                try:
+                    for agent_data in validated_agents:
+                        Agent.create_or_update(session, agent_data)
+                    
+                    logger.info(f"Successfully saved {len(validated_agents)} agent definitions to database")
+                except Exception as db_error:
+                    logger.error(f"Error saving to database: {str(db_error)}")
+                    session.rollback()
+                    raise
+                finally:
+                    session.close()
+            except ImportError:
+                logger.warning("Database modules not available, falling back to file-based saving")
+                # Create backup of existing file
+                if os.path.exists(cls.AGENT_FILE):
+                    backup_path = f"{cls.AGENT_FILE}.bak"
+                    os.replace(cls.AGENT_FILE, backup_path)
+                    logger.info(f"Created backup at {backup_path}")
+                
+                # Write new file atomically
+                temp_path = f"{cls.AGENT_FILE}.tmp"
+                with open(temp_path, 'w', encoding='utf-8') as f:
+                    json.dump(validated_agents, f, indent=4)
+                os.replace(temp_path, cls.AGENT_FILE)
+                
+                logger.info(f"Successfully saved {len(validated_agents)} agent definitions to file")
+                
             return True
             
         except Exception as e:

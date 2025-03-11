@@ -579,6 +579,58 @@ def add_trusted_domain():
     config.SCRAPER_TRUSTED_DOMAINS.add(domain)
     return jsonify({'status': 'success'})
 
+@app.route('/api/domains/trusted', methods=['GET', 'POST', 'DELETE'])
+@login_required
+def manage_trusted_domains():
+    """Manage trusted domains"""
+    try:
+        from database.db_config import get_db_session
+        from database.models import Domain
+        
+        session = get_db_session()
+        try:
+            if request.method == 'GET':
+                domains = session.query(Domain).filter(Domain.type == 'trusted').all()
+                return jsonify({
+                    'status': 'success',
+                    'domains': [{'domain': d.domain, 'added_at': d.added_at.isoformat() if d.added_at else None} for d in domains]
+                })
+            
+            elif request.method == 'POST':
+                domain = request.json.get('domain')
+                if not domain:
+                    return jsonify({'status': 'error', 'message': 'Domain is required'}), 400
+                
+                # Add to database
+                Domain.add_domain(session, domain, 'trusted')
+                
+                # Update Config instance
+                config.SCRAPER_TRUSTED_DOMAINS.add(domain)
+                
+                return jsonify({'status': 'success', 'message': f"Added {domain} to trusted domains"})
+            
+            elif request.method == 'DELETE':
+                domain = request.json.get('domain')
+                if not domain:
+                    return jsonify({'status': 'error', 'message': 'Domain is required'}), 400
+                
+                # Remove from database
+                Domain.remove_domain(session, domain)
+                
+                # Update Config instance
+                if domain in config.SCRAPER_TRUSTED_DOMAINS:
+                    config.SCRAPER_TRUSTED_DOMAINS.remove(domain)
+                
+                return jsonify({'status': 'success', 'message': f"Removed {domain} from trusted domains"})
+        finally:
+            session.close()
+    
+    except Exception as e:
+        logger.error(f"Error managing trusted domains: {str(e)}")
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+        
+
 @app.route('/.well-known/acme-challenge/<filename>', methods=['GET'])
 def lets_encrypt(filename):
     try:
@@ -592,6 +644,58 @@ def add_blocked_domain():
     domain = request.json['domain']
     config.SCRAPER_BLOCKED_DOMAINS.add(domain)
     return jsonify({'status': 'success'})
+
+
+@app.route('/api/domains/blocked', methods=['GET', 'POST', 'DELETE'])
+@login_required
+def manage_blocked_domains():
+    """Manage blocked domains"""
+    try:
+        from database.db_config import get_db_session
+        from database.models import Domain
+        
+        session = get_db_session()
+        try:
+            if request.method == 'GET':
+                domains = session.query(Domain).filter(Domain.type == 'blocked').all()
+                return jsonify({
+                    'status': 'success',
+                    'domains': [{'domain': d.domain, 'added_at': d.added_at.isoformat() if d.added_at else None} for d in domains]
+                })
+            
+            elif request.method == 'POST':
+                domain = request.json.get('domain')
+                if not domain:
+                    return jsonify({'status': 'error', 'message': 'Domain is required'}), 400
+                
+                # Add to database
+                Domain.add_domain(session, domain, 'blocked')
+                
+                # Update Config instance
+                config.SCRAPER_BLOCKED_DOMAINS.add(domain)
+                
+                return jsonify({'status': 'success', 'message': f"Added {domain} to blocked domains"})
+            
+            elif request.method == 'DELETE':
+                domain = request.json.get('domain')
+                if not domain:
+                    return jsonify({'status': 'error', 'message': 'Domain is required'}), 400
+                
+                # Remove from database
+                Domain.remove_domain(session, domain)
+                
+                # Update Config instance
+                if domain in config.SCRAPER_BLOCKED_DOMAINS:
+                    config.SCRAPER_BLOCKED_DOMAINS.remove(domain)
+                
+                return jsonify({'status': 'success', 'message': f"Removed {domain} from blocked domains"})
+        finally:
+            session.close()
+    
+    except Exception as e:
+        logger.error(f"Error managing blocked domains: {str(e)}")
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+    
 
 @app.route('/api/agents/', methods=['DELETE'])
 def delete_agent(agent_name):

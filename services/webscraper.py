@@ -481,24 +481,16 @@ class WebScraper:
 
         return combined_text
 
+    # Scrape_url method to track domain access
     def scrape_url(self, url: str, query: str = None, method: Optional[str] = None) -> str:
-        """
-        Scrape and analyze content from a URL with domain validation, caching, and
-        support for different scraping methods (BeautifulSoup, Selenium, Playwright).
-
-        Args:
-            url (str): The URL to scrape.
-            query (str, optional):  An optional search query to use for extracting relevant text.
-            method (str, optional): The scraping method to use.  Overrides the default method if provided.
-                Must be one of 'beautifulsoup', 'selenium', or 'playwright'.
-
-        Returns:
-            str: The extracted and formatted content, or an empty string on error.
-        """
-        # OK. Kept most of the function and docstrings.  Added method parameter and handling.
+        """Scrape and analyze content from a URL with domain validation and caching"""
         try:
-            # Early domain validation
+            # Extract domain for tracking and checking
             domain = urlparse(url).netloc
+
+            # Track domain access in database if possible
+            self._update_domain_access(domain)
+            
             if domain in self.config.SCRAPER_BLOCKED_DOMAINS:
                 self.logger.warning(f"Blocked domain access attempt: {domain}")
                 with self.lock:
@@ -934,3 +926,21 @@ class WebScraper:
 
         with open(self.cache_file, 'w', encoding='utf-8') as f:
             json.dump(cache_info, f, indent=4)
+
+
+    # Domain access in the database
+    def _update_domain_access(self, domain: str) -> None:
+        """Update domain access statistics in the database"""
+        try:
+            from database.db_config import get_db_session
+            from database.models import Domain
+
+            session = get_db_session()
+            try:
+                Domain.update_access(session, domain)
+            except Exception as e:
+                self.logger.error(f"Error updating domain access: {str(e)}")
+            finally:
+                session.close()
+        except ImportError:
+            pass  # Silently ignore if database is not available        

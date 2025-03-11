@@ -2,6 +2,7 @@
 Database migration script for xSwarm application.
 Run this script to create or update the database schema.
 """
+import json
 import os
 import sys
 import logging
@@ -98,7 +99,87 @@ def fix_domain_cache_schema():
     except Exception as e:
         logger.error(f"Error fixing domain_cache schema: {str(e)}")
         return False
+    
 
+def migrate_agents_and_domains():
+    """
+    Migrate agents and domains from JSON files to the database.
+    """
+    logger.info("Starting agent and domain data migration...")
+    
+    try:
+        from database.db_config import engine, get_db_session
+        from database.models import Agent, Domain
+        from sqlalchemy import inspect
+        
+        # Check if tables exist
+        inspector = inspect(engine)
+        agents_exists = inspector.has_table('agents')
+        domains_exists = inspector.has_table('domains')
+        
+        if not agents_exists or not domains_exists:
+            logger.info("Creating missing tables...")
+            from database.db_config import Base
+            Base.metadata.create_all(engine)
+        
+        session = get_db_session()
+        try:
+            # Migrate agents
+            agents_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'agents', 'agents.json')
+            if os.path.exists(agents_file):
+                with open(agents_file, 'r', encoding='utf-8') as f:
+                    agents_data = json.load(f)
+                
+                for agent_data in agents_data:
+                    Agent.create_or_update(session, agent_data)
+                
+                logger.info(f"Migrated {len(agents_data)} agents to the database")
+            else:
+                logger.warning("Agents JSON file not found")
+            
+            # Migrate domains
+            domains_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'services', 'domains.json')
+            if os.path.exists(domains_file):
+                with open(domains_file, 'r', encoding='utf-8') as f:
+                    domains_data = json.load(f)
+                
+                # Process trusted domains
+                for domain in domains_data.get('trusted', []):
+                    Domain.add_domain(session, domain, 'trusted')
+                
+                # Process blocked domains
+                for domain in domains_data.get('blocked', []):
+                    Domain.add_domain(session, domain, 'blocked')
+                
+                logger.info(f"Migrated domains to the database: {len(domains_data.get('trusted', []))} trusted, {len(domains_data.get('blocked', []))} blocked")
+            else:
+                # If domains.json doesn't exist, use Config's defaults
+                from core import Config
+                config = Config()
+                
+                if hasattr(config, 'SCRAPER_TRUSTED_DOMAINS'):
+                    for domain in config.SCRAPER_TRUSTED_DOMAINS:
+                        Domain.add_domain(session, domain, 'trusted')
+                    logger.info(f"Migrated {len(config.SCRAPER_TRUSTED_DOMAINS)} trusted domains from Config")
+                
+                if hasattr(config, 'SCRAPER_BLOCKED_DOMAINS'):
+                    for domain in config.SCRAPER_BLOCKED_DOMAINS:
+                        Domain.add_domain(session, domain, 'blocked')
+                    logger.info(f"Migrated {len(config.SCRAPER_BLOCKED_DOMAINS)} blocked domains from Config")
+            
+            return True
+        except Exception as e:
+            session.rollback()
+            logger.error(f"Error during data migration: {str(e)}")
+            raise
+        finally:
+            session.close()
+    
+    except Exception as e:
+        logger.error(f"Migration failed: {str(e)}")
+        return False    
+    
+# Run migration
 def run_migration():
     """
     Run the database migration to create or update tables.
@@ -109,7 +190,7 @@ def run_migration():
     try:
         # Import database configuration and models
         from database.db_config import engine, Base, init_db
-        from database.models import Analysis, AnalysisAgent, DomainCache, UserSettings
+        from database.models import Analysis, AnalysisAgent, DomainCache, UserSettings, Agent, Domain
         
         # Run the migration
         logger.info("Creating tables if they don't exist...")
@@ -121,6 +202,10 @@ def run_migration():
         tables = inspector.get_table_names()
         
         logger.info(f"Tables in database: {', '.join(tables)}")
+        
+        # Migrate agent and domain data
+        if 'agents' in tables and 'domains' in tables:
+            migrate_agents_and_domains()
         
         # Check and fix domain_cache schema if needed
         if 'domain_cache' in tables:
@@ -136,4 +221,4 @@ def run_migration():
         return True
     except Exception as e:
         logger.error(f"Migration failed: {str(e)}")
-        return False
+        return False    
