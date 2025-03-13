@@ -1,4 +1,8 @@
 ﻿# import ssl
+import time
+import random
+from colorama import init, Fore, Back, Style
+
 #if not hasattr(ssl, 'wrap_socket'):
 #    #ssl.wrap_socket = ssl.SSLSocket
 #import eventlet.green.thread as green_thread
@@ -7,9 +11,73 @@
 #import eventlet
 #eventlet.monkey_patch()
 
+# Initialize colorama for cross-platform colored terminal output
+init()
 
 from core import *
 
+# -----------------------------------
+# ASCII Art and Loading Messages
+# -----------------------------------
+
+SWARM_LOGO = """
+   ██████╗    ██╗    ██╗     █████╗    ██████╗    ███╗   ███╗
+  ██╔════╝    ██║    ██║    ██╔══██╗   ██╔══██╗   ████╗ ████║
+  ╚█████╗     ██║ █╗ ██║    ███████║   ██████╔╝   ██╔████╔██║
+   ╚═══██╗    ██║███╗██║    ██╔══██║   ██╔══██╗   ██║╚██╔╝██║
+  ██████╔╝    ╚███╔███╔╝    ██║  ██║   ██║  ██║   ██║ ╚═╝ ██║
+  ╚═════╝      ╚══╝╚══╝     ╚═╝  ╚═╝   ╚═╝  ╚═╝   ╚═╝     ╚═╝
+"""
+
+LOADING_MESSAGES = [
+    "Waking up the AI agents... They're not morning people 🤖☕",
+    "Brewing algorithmic coffee for our digital workforce...",
+    "Teaching the agents to play nice with each other...",
+    "Untangling the neural networks... they got into the spaghetti code again!",
+    "Polishing the digital crystal ball for predictions...",
+    "Feeding the data hamsters that power our analytics...",
+    "Convincing our AI not to take over the world today...",
+    "Sharpening the digital scissors for web scraping...",
+    "Loading digital consciousness... please wait...",
+    "Synchronizing with parallel universes where the code works perfectly...",
+    "Bribing the CPU with extra electrons for better performance...",
+    "Calculating the meaning of life, the universe, and your business strategy...",
+    "Breaking down complex problems into smaller, equally frustrating problems...",
+    "Teaching AI to understand human humor... still working on it!",
+    "Applying machine learning to predict when the coffee machine will break...",
+]
+
+def display_loading_animation(duration=3, message=None):
+    """Display a loading animation with an optional message."""
+    animation = "|/-\\"
+    start_time = time.time()
+    i = 0
+    
+    if not message:
+        message = random.choice(LOADING_MESSAGES)
+    
+    print()  # Empty line for spacing
+    while time.time() - start_time < duration:
+        print(f"{Fore.CYAN}{animation[i % len(animation)]}{Style.RESET_ALL} {Fore.YELLOW}{message}{Style.RESET_ALL}", end="\r")
+        time.sleep(0.1)
+        i += 1
+    print(f"{Fore.GREEN}✓ {message}{Style.RESET_ALL}")
+    print()  # Empty line for spacing
+
+def show_startup_sequence():
+    """Show a fun and informative startup sequence."""
+    print(f"\n{Fore.CYAN}{SWARM_LOGO}{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}")
+    print(f"{Fore.GREEN}Welcome to xSwarm AI Platform{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}\n")
+    
+    display_loading_animation(2, "Initializing system components...")
+    display_loading_animation(1.5, "Loading AI modules and dependencies...")
+    display_loading_animation(1, "Connecting to OpenAI services...")
+    display_loading_animation(1.5, "Preparing web scrapers and data analyzers...")
+    display_loading_animation(1.5, "Setting up agent communication channels...")
+    display_loading_animation(1, "Warming up the neural networks...")
+    display_loading_animation(2, "Checking environment configuration...")
 
 # -----------------------------------
 # Web Scraping and Keyword Analysis
@@ -143,19 +211,30 @@ import backend.routes.core
 # -----------------------------------
 
 if __name__ == "__main__":
+    # Show the startup animation
+    show_startup_sequence()
+    
     # Ensure that the necessary environment variables are set
     missing_vars = []
     required_vars = ['OPENAI_API_KEY', 'SECRET_KEY', 'ASSISTANT_ID', 'VECTOR_STORE_IDS', 'GOOGLE_API_KEY', 'GOOGLE_SEARCH_ENGINE_ID']
+    
+    print(f"{Fore.CYAN}Checking required environment variables...{Style.RESET_ALL}")
     for var in required_vars:
         if not getattr(config, var):
             missing_vars.append(var)
+            print(f"  {Fore.RED}✗ {var} is missing{Style.RESET_ALL}")
+        else:
+            print(f"  {Fore.GREEN}✓ {var} is set{Style.RESET_ALL}")
     
     if missing_vars:
-        logger.error(f"Missing required environment variables: {', '.join(missing_vars)}")
+        print(f"\n{Fore.RED}Error: Missing required environment variables: {', '.join(missing_vars)}{Style.RESET_ALL}")
+        print(f"{Fore.RED}Please check your configuration and try again.{Style.RESET_ALL}")
         exit(1)
     
-    # Log the agents file location
-    # logger.info(f"Agents file location: {os.path.abspath(AgentFactory.AGENT_FILE)}")
-
+    print(f"\n{Fore.GREEN}All systems nominal! Starting xSwarm platform...{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}")
+    print(f"{Fore.CYAN}Server starting at: http://0.0.0.0:5000{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}\n")
+    
     # Run the Flask app
     socketio.run(app, host='0.0.0.0', port=5000, debug=False)

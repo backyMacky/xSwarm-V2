@@ -405,3 +405,5 @@ cache/
 logs/
 
 __pycache__/
+new/
+xswenv/
