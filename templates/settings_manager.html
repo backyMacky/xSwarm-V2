@@ -1,0 +1,194 @@
+<!-- In templates/settings_manager.html -->
+<div class="settings-dashboard p-6 bg-white rounded-lg shadow-lg">
+    <h2 class="text-2xl font-bold mb-6">Settings Management</h2>
+    
+    <div class="mb-8">
+        <h3 class="text-lg font-semibold mb-3">Current Settings Sources</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4" id="settings-sources">
+            <div class="animate-pulse bg-gray-200 h-10 rounded"></div>
+            <div class="animate-pulse bg-gray-200 h-10 rounded"></div>
+        </div>
+    </div>
+    
+    <div class="mb-8">
+        <h3 class="text-lg font-semibold mb-3">Edit Settings</h3>
+        <form id="settings-form" class="space-y-4">
+            <!-- Settings form fields will be populated by JavaScript -->
+        </form>
+        
+        <div class="mt-4">
+            <button id="save-settings" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                Save Settings
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+// JavaScript to load and display settings
+document.addEventListener('DOMContentLoaded', () => {
+    // Load settings sources
+    fetch('/api/settings/sources')
+        .then(response => response.json())
+        .then(data => {
+            if (data.status === 'success') {
+                displaySettingsSources(data.settings);
+                populateSettingsForm(data.settings);
+            }
+        })
+        .catch(error => console.error('Error loading settings:', error));
+});
+
+// Display settings sources with visual indicators
+function displaySettingsSources(settings) {
+    const container = document.getElementById('settings-sources');
+    container.innerHTML = '';
+    
+    // Source colors
+    const sourceColors = {
+        'database': 'bg-green-100 border-green-500',
+        'file': 'bg-blue-100 border-blue-500',
+        'environment': 'bg-purple-100 border-purple-500',
+        'default': 'bg-gray-100 border-gray-500'
+    };
+    
+    // Create indicators for each setting
+    Object.entries(settings).forEach(([key, info]) => {
+        const sourceClass = sourceColors[info.source] || 'bg-gray-100 border-gray-500';
+        
+        const item = document.createElement('div');
+        item.className = `p-3 rounded border-l-4 ${sourceClass}`;
+        item.innerHTML = `
+            <div class="flex justify-between items-center">
+                <span class="font-medium">${key}</span>
+                <span class="text-sm px-2 py-1 rounded ${info.source === 'database' ? 'bg-green-200' : 
+                                                        info.source === 'file' ? 'bg-blue-200' :
+                                                        info.source === 'environment' ? 'bg-purple-200' : 'bg-gray-200'}">
+                    ${info.source}
+                </span>
+            </div>
+            <div class="mt-1">Value: ${info.value}</div>
+        `;
+        
+        container.appendChild(item);
+    });
+}
+
+// Populate the settings form
+function populateSettingsForm(settings) {
+    const form = document.getElementById('settings-form');
+    form.innerHTML = '';
+    
+    // Create appropriate form fields based on setting type
+    Object.entries(settings).forEach(([key, info]) => {
+        const fieldContainer = document.createElement('div');
+        
+        // Create label
+        const label = document.createElement('label');
+        label.className = 'block text-sm font-medium text-gray-700 mb-1';
+        label.htmlFor = `setting-${key}`;
+        label.textContent = key;
+        
+        // Create input based on value type
+        let input;
+        if (typeof info.value === 'boolean') {
+            // Boolean setting - use checkbox
+            input = document.createElement('input');
+            input.type = 'checkbox';
+            input.className = 'form-checkbox h-5 w-5 text-blue-600';
+            input.id = `setting-${key}`;
+            input.name = key;
+            input.checked = info.value;
+        } else if (typeof info.value === 'number' || 
+                  (typeof info.value === 'string' && !isNaN(info.value))) {
+            // Numeric setting - use number input
+            input = document.createElement('input');
+            input.type = 'number';
+            input.className = 'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500';
+            input.id = `setting-${key}`;
+            input.name = key;
+            input.value = info.value;
+            
+            // Add step for temperature
+            if (key === 'TEMPERATURE') {
+                input.step = '0.1';
+                input.min = '0';
+                input.max = '1';
+            }
+        } else {
+            // String setting - use text input
+            input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500';
+            input.id = `setting-${key}`;
+            input.name = key;
+            input.value = info.value;
+        }
+        
+        // Source indicator
+        const sourceIndicator = document.createElement('div');
+        sourceIndicator.className = 'text-xs text-gray-500 mt-1';
+        sourceIndicator.textContent = `Current source: ${info.source}`;
+        
+        // Add elements to container
+        fieldContainer.appendChild(label);
+        fieldContainer.appendChild(input);
+        fieldContainer.appendChild(sourceIndicator);
+        
+        form.appendChild(fieldContainer);
+    });
+}
+
+// Handle form submission
+document.getElementById('save-settings').addEventListener('click', (e) => {
+    e.preventDefault();
+    
+    // Collect form data
+    const form = document.getElementById('settings-form');
+    const formData = new FormData(form);
+    const settings = {};
+    
+    // Process form data
+    for (const [key, value] of formData.entries()) {
+        // Handle checkbox values
+        const input = form.querySelector(`[name="${key}"]`);
+        if (input.type === 'checkbox') {
+            settings[key] = input.checked;
+        } else if (input.type === 'number') {
+            settings[key] = parseFloat(value);
+        } else {
+            settings[key] = value;
+        }
+    }
+    
+    // Save settings
+    fetch('/api/settings', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(settings)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.status === 'success') {
+            // Show success message
+            alert('Settings saved successfully');
+            // Reload sources
+            fetch('/api/settings/sources')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        displaySettingsSources(data.settings);
+                    }
+                });
+        } else {
+            alert(`Error: ${data.message}`);
+        }
+    })
+    .catch(error => {
+        console.error('Error saving settings:', error);
+        alert('Error saving settings');
+    });
+});
+</script>
