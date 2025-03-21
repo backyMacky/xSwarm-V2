@@ -18,6 +18,11 @@ python setup_database.py
 # comand to run migration script
 python migrate_config.py
 
+# comand to cleanup the duplicated agents
+python direct_insert_agents.py
+
+# comand to insert agents data
+python direct_insert_agents.py
 
 # test Redis connection
 python test_redis.py

@@ -1,4 +1,3 @@
-import asyncio
 from core import *
 import logging
 from typing import List, Dict
@@ -77,93 +76,124 @@ class KeywordAnalyzer:
 
     def extract_keywords(self, text: str, method: str = "combined", openai_client=None, mode: str = "project") -> List[str]:
         """
-        Extract keywords from text using the specified method.
-        
-        This is a synchronous wrapper for extract_keywords_async that handles the event loop.
-        
+        Extract keywords using specified method.
+    
         Args:
             text (str): Text to analyze
             method (str): "traditional" or "chat" or "combined"
             openai_client: OpenAI client for chat method
-            mode (str): Analysis mode context
-            
+        
         Returns:
             List[str]: Extracted keywords
         """
-        # If text is empty, return an empty list
-        if not text or not isinstance(text, str):
-            self.logger.warning("Empty or invalid text provided for keyword extraction")
-            return []
-            
-        # For simple extraction needs, use the emergency method
-        if method not in ["traditional", "chat", "combined"]:
-            self.logger.warning(f"Invalid method '{method}', using emergency extraction")
-            return self._emergency_keyword_extraction(text)
-            
-        # If OpenAI client is required but not provided, use emergency method
-        if method != "traditional" and not openai_client:
-            self.logger.warning("OpenAI client required but not provided, using emergency extraction")
-            return self._emergency_keyword_extraction(text)
-            
-        # Use emergency extraction as a fallback
         try:
-            # Traditional method is synchronous
-            if method == "traditional":
-                return self._extract_traditional_keywords(text)
-                
-            # Use emergency extraction for simplicity instead of async handling
-            # This is a simplified implementation - the async version would be more sophisticated
-            return self._emergency_keyword_extraction(text)
-                
-        except Exception as e:
-            self.logger.error(f"Error extracting keywords: {str(e)}")
-            return self._emergency_keyword_extraction(text)
-        
-        
-    def _emergency_keyword_extraction(self, text: str) -> List[str]:
-        """
-        Emergency keyword extraction method when all other methods fail.
-        Uses simple frequency-based approach with minimal dependencies.
-
-        Args:
-            text (str): Text to extract keywords from
-
-        Returns:
-            List[str]: Basic keywords extracted
-        """
-        try:
-            # Basic stopwords set
-            basic_stopwords = {
-                'a', 'an', 'the', 'and', 'or', 'but', 'if', 'then', 'else', 'when',
-                'at', 'from', 'by', 'for', 'with', 'about', 'against', 'between', 'into',
-                'through', 'during', 'before', 'after', 'above', 'below', 'to', 'of', 'in',
-                'on', 'off', 'over', 'under', 'again', 'further', 'then', 'once', 'here',
-                'there', 'where', 'why', 'how', 'all', 'any', 'both', 'each', 'few', 'more',
-                'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same',
-                'so', 'than', 'too', 'very', 'can', 'will', 'just', 'should', 'now'
+            # Mode-specific context and focus areas
+            mode_context = {
+                "project": {
+                    "focus_areas": [
+                        "market potential", "competitive landscape", "financial viability",
+                        "resource requirements", "risk assessment", "implementation",
+                        "success factors", "metrics", "business opportunity"
+                    ],
+                    "emphasis": "business opportunity analysis and strategic planning"
+                },
+                "negotiation": {
+                    "focus_areas": [
+                        "stakeholder interests", "bargaining power", "value creation",
+                        "BATNA", "deal structure", "negotiation strategy", "leverage",
+                        "interests", "positions", "relationships"
+                    ],
+                    "emphasis": "negotiation dynamics and strategic positioning"
+                },
+                "report": {
+                    "focus_areas": [
+                        "executive summary", "market analysis", "industry trends",
+                        "data insights", "key findings", "recommendations",
+                        "implementation plan", "risk analysis"
+                    ],
+                    "emphasis": "comprehensive reporting and analysis"
+                },
+                "life-coach": {
+                    "focus_areas": [
+                        "personal growth", "goal setting", "motivation",
+                        "accountability", "time management", "priorities",
+                        "challenges", "development", "self-improvement"
+                    ],
+                    "emphasis": "personal development and growth strategies"
+                },
+                "psychologist": {
+                    "focus_areas": [
+                        "therapy approaches", "emotional patterns", "behavioral changes",
+                        "cognitive processes", "trauma", "mental health",
+                        "coping strategies", "treatment plans"
+                    ],
+                    "emphasis": "psychological analysis and therapeutic approaches"
+                },
+                "emotion_strategy": {
+                    "focus_areas": [
+                        "emotional mapping", "triggers", "narrative design",
+                        "stakeholder engagement", "emotional intelligence",
+                        "persuasion", "cultural sensitivity"
+                    ],
+                    "emphasis": "emotional impact and engagement strategies"
+                },
+                "ethical_dilemma": {
+                    "focus_areas": [
+                        "ethical frameworks", "stakeholder impact", "moral principles",
+                        "cultural context", "legal requirements", "mitigation",
+                        "transparency", "decision-making"
+                    ],
+                    "emphasis": "ethical analysis and resolution strategies"
+                },
+                "roleplay": {
+                    "focus_areas": [
+                        "persona development", "scenario design", "interaction patterns",
+                        "behavioral feedback", "skill development", "simulation",
+                        "decision points"
+                    ],
+                    "emphasis": "role-playing and simulation design"
+                },
+                "health_counsel": {
+                    "focus_areas": [
+                        "physical health", "mental wellness", "preventative care",
+                        "lifestyle changes", "health risks", "wellness planning",
+                        "holistic approach"
+                    ],
+                    "emphasis": "health and wellness guidance"
+                },
+                "conflict_resolution": {
+                    "focus_areas": [
+                        "root causes", "stakeholder perspectives", "communication patterns",
+                        "resolution strategies", "relationship building", "mediation",
+                        "conflict dynamics"
+                    ],
+                    "emphasis": "conflict analysis and resolution"
+                }
             }
 
-            # Clean text
-            text = text.lower()
-            words = [word.strip('.,!?()[]{};:"\'') for word in text.split()]
+            # Input validation
+            if not text or not text.strip():
+                return []
+            
+            if method not in ["traditional", "chat", "combined"]:
+                self.logger.warning(f"Invalid method '{method}', falling back to traditional")
+                method = "traditional"
+            
+            current_mode_context = mode_context.get(mode, {})  # Use the local variable instead of self.mode_context
 
-            # Count words
-            word_counts = {}
-            for word in words:
-                if (word and word not in basic_stopwords and 
-                    len(word) > 3 and word.isalpha()):
-                    word_counts[word] = word_counts.get(word, 0) + 1
-
-            # Sort by frequency
-            sorted_words = sorted(word_counts.items(), key=lambda x: x[1], reverse=True)
-            return [word for word, _ in sorted_words[:8]]
-
+            if method == "chat" and openai_client:
+                return self._extract_chat_keywords(text, openai_client, current_mode_context)
+            elif method == "combined" and openai_client:
+                chat_keywords = self._extract_chat_keywords(text, openai_client, current_mode_context)
+                trad_keywords = self._extract_traditional_keywords(text, current_mode_context)
+                return self._merge_keywords(chat_keywords, trad_keywords)
+        
+            return self._extract_traditional_keywords(text, current_mode_context)
+            
         except Exception as e:
-            self.logger.error(f"Emergency keyword extraction failed: {str(e)}")
-            # Absolute last resort
-            words = [w for w in text.split() if len(w) > 3][:8]
-            return words
-    
+            self.logger.error(f"Keyword extraction error: {str(e)}")
+            return self._extract_traditional_keywords(text, {})
+
     def _merge_keywords(self, chat_keywords: List[str], trad_keywords: List[str]) -> List[str]:
         """Merge and filter keywords with quality control."""
         if not chat_keywords:
@@ -195,8 +225,7 @@ class KeywordAnalyzer:
 
         return final_keywords[:8]
         
-    async def _extract_chat_keywords_async(self, text: str, openai_client, mode_context: Dict = None) -> List[str]:
-        """Async version of _extract_chat_keywords"""
+    def _extract_chat_keywords(self, text: str, openai_client, mode_context: Dict = None) -> List[str]:
         try:
             mode_prompt = ""
             if mode_context:
@@ -230,9 +259,8 @@ class KeywordAnalyzer:
                 {"role": "user", "content": prompt}
             ]
 
-            # Make async call to OpenAI API
-            response = await openai_client.chat.completions.create(
-                model="gpt-4",
+            response = openai_client.chat.completions.create(
+                model="gpt-4",  # Fixed typo from gpt-4o
                 messages=messages,
                 temperature=0.3,
                 max_tokens=1000
@@ -253,126 +281,81 @@ class KeywordAnalyzer:
             return validated_keywords[:8]
 
         except Exception as e:
-            self.logger.error(f"Async chat keyword extraction error: {str(e)}")
-            raise
+            self.logger.error(f"Chat keyword extraction error: {str(e)}")
+            return []
 
-    async def _extract_traditional_keywords_async(self, text: str, mode_context: Dict = None) -> List[str]:
-        """Async version of _extract_traditional_keywords"""
+    def _extract_traditional_keywords(self, text: str, mode_context: Dict = None) -> List[str]:
         if not text:
             return []
 
-        try:
-            # Clean and preprocess text
-            text = self._clean_text(text)
-            text = self._expand_abbreviations(text)
-
-            # Initialize stopwords with fallback for NLTK issues
-            try:
-                from nltk.corpus import stopwords
-                stop_words = set(stopwords.words('english')) | self.project_stop_words
-            except Exception as e:
-                # Fallback to basic stopwords if NLTK fails
-                self.logger.warning(f"NLTK stopwords loading failed: {str(e)}. Using fallback stopwords.")
-                stop_words = self.project_stop_words | {
-                    'a', 'an', 'the', 'and', 'or', 'but', 'if', 'then', 'else', 'when',
-                    'at', 'from', 'by', 'for', 'with', 'about', 'against', 'between', 'into',
-                    'through', 'during', 'before', 'after', 'above', 'below', 'to', 'of', 'in',
-                    'on', 'off', 'over', 'under', 'again', 'further', 'then', 'once', 'here',
-                    'there', 'where', 'why', 'how', 'all', 'any', 'both', 'each', 'few', 'more',
-                    'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same',
-                    'so', 'than', 'too', 'very', 's', 't', 'can', 'will', 'just', 'don', 'should', 
-                    'now', 'd', 'll', 'm', 'o', 're', 've', 'y', 'ain', 'aren', 'couldn', 'didn',
-                    'doesn', 'hadn', 'hasn', 'haven', 'isn', 'ma', 'mightn', 'mustn', 'needn',
-                    'shan', 'shouldn', 'wasn', 'weren', 'won', 'wouldn'
-                }
-
-            # Tokenize with robust fallback
-            tokens = []
-            try:
-                from nltk.tokenize import word_tokenize
-                tokens = word_tokenize(text)
-            except Exception as e:
-                # Fallback to basic word tokenization if NLTK fails
-                self.logger.warning(f"NLTK tokenization failed: {str(e)}. Using fallback tokenization.")
-                tokens = [word.strip('.,!?()[]{}:;"\'') for word in text.split()]
-
-            # Get word frequencies for threshold filtering
-            from collections import Counter
-            word_freq = Counter(tokens)
-
-            # Process single words with frequency threshold
-            single_words = [
-                word for word in tokens 
-                if (word.isalnum() and 
-                    word not in stop_words and 
-                    len(word) > 2 and 
-                    word_freq[word] >= 2)  # Minimum frequency
-            ]
-
-            candidates = []
-            # Process phrases with improved filtering
-            for i in range(len(tokens) - 2):
-                if all(t.isalnum() for t in tokens[i:i+3]):
-                    phrases = [
-                        ' '.join(tokens[i:i+2]),
-                        ' '.join(tokens[i:i+3])
-                    ]
-                    for phrase in phrases:
-                        words = phrase.split()
-                        if (not any(word in stop_words for word in words) and
-                            not all(len(word) <= 2 for word in words)):
-                            candidates.append(phrase)
-
-            candidates.extend(single_words)
-
-            # Score with existing business patterns
-            scored_candidates = []
-            for candidate in candidates:
-                score = self._calculate_score(candidate)
-
-                if mode_context:
-                    # Use existing multipliers
-                    for pattern_type, patterns in self.business_patterns.items():
-                        if any(pattern in candidate.lower() for pattern in patterns):
-                            score *= self.context_multipliers.get(pattern_type, 1.0)
-
-                    # Additional mode-specific scoring
-                    if any(focus_area in candidate.lower() 
-                          for focus_area in mode_context.get('focus_areas', [])):
-                        score *= 1.5
-
-                scored_candidates.append((candidate, score))
-
-            # Filter and deduplicate
-            scored_candidates.sort(key=lambda x: x[1], reverse=True)
-            unique_keywords = []
-            seen = set()
-
-            for keyword, score in scored_candidates:
-                normalized = keyword.lower()
-                if (normalized not in seen and 
-                    score > 0.1 and  # Minimum score threshold
-                    not any(normalized in existing.lower() for existing in unique_keywords)):
-                    seen.add(normalized)
-                    unique_keywords.append(keyword)
-                    if len(unique_keywords) >= 8:
-                        break
-
-            return unique_keywords
-
-        except Exception as e:
-            self.logger.error(f"Traditional keyword extraction error: {str(e)}")
-            # Return basic keywords by frequency as fallback
-            words = text.split()
-            word_freq = {}
-            for word in words:
-                if word.lower() not in stop_words and len(word) > 3:
-                    word_freq[word] = word_freq.get(word, 0) + 1
-
-            # Sort by frequency and return top keywords
-            sorted_words = sorted(word_freq.items(), key=lambda x: x[1], reverse=True)
-            return [word for word, _ in sorted_words[:8]]
-
+        text = self._clean_text(text)
+        text = self._expand_abbreviations(text)
+        
+        stop_words = set(stopwords.words('english')) | self.project_stop_words
+        tokens = word_tokenize(text)
+        
+        # Get word frequencies for threshold filtering
+        word_freq = Counter(tokens)
+        
+        # Process single words with frequency threshold
+        single_words = [
+            word for word in tokens 
+            if (word.isalnum() and 
+                word not in stop_words and 
+                len(word) > 2 and 
+                word_freq[word] >= 2)  # Minimum frequency
+        ]
+        
+        candidates = []
+        # Process phrases with improved filtering
+        for i in range(len(tokens) - 2):
+            if all(t.isalnum() for t in tokens[i:i+3]):
+                phrases = [
+                    ' '.join(tokens[i:i+2]),
+                    ' '.join(tokens[i:i+3])
+                ]
+                for phrase in phrases:
+                    words = phrase.split()
+                    if (not any(word in stop_words for word in words) and
+                        not all(len(word) <= 2 for word in words)):
+                        candidates.append(phrase)
+        
+        candidates.extend(single_words)
+        
+        # Score with existing business patterns
+        scored_candidates = []
+        for candidate in candidates:
+            score = self._calculate_score(candidate)
+            
+            if mode_context:
+                # Use existing multipliers
+                for pattern_type, patterns in self.business_patterns.items():
+                    if any(pattern in candidate.lower() for pattern in patterns):
+                        score *= self.context_multipliers.get(pattern_type, 1.0)
+                
+                # Additional mode-specific scoring
+                if any(focus_area in candidate.lower() 
+                      for focus_area in mode_context.get('focus_areas', [])):
+                    score *= 1.5
+            
+            scored_candidates.append((candidate, score))
+        
+        # Filter and deduplicate
+        scored_candidates.sort(key=lambda x: x[1], reverse=True)
+        unique_keywords = []
+        seen = set()
+        
+        for keyword, score in scored_candidates:
+            normalized = keyword.lower()
+            if (normalized not in seen and 
+                score > 0.1 and  # Minimum score threshold
+                not any(normalized in existing.lower() for existing in unique_keywords)):
+                seen.add(normalized)
+                unique_keywords.append(keyword)
+                if len(unique_keywords) >= 8:
+                    break
+                    
+        return unique_keywords
 
     def _clean_text(self, text: str) -> str:
         """Clean and normalize text."""

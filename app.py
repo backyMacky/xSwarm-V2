@@ -1,4 +1,8 @@
 ﻿# import ssl
+import time
+import random
+from colorama import init, Fore, Back, Style
+
 #if not hasattr(ssl, 'wrap_socket'):
 #    #ssl.wrap_socket = ssl.SSLSocket
 #import eventlet.green.thread as green_thread
@@ -7,46 +11,73 @@
 #import eventlet
 #eventlet.monkey_patch()
 
+# Initialize colorama for cross-platform colored terminal output
+init()
 
-from gevent import monkey
-monkey.patch_all()  # Critical for gevent compatibility
-
-# Ensure path is set up for imports
-import os
-import sys
-import logging
-
-# Configure proper logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
-# Create Config instance first, before any other imports
-from core import Config
-config = Config()  # Create the global config instance
-
-# Now import the rest
 from core import *
 
-# Check if database module exists and its status
-try:
-    logger.info("Attempting to load database module...")
-    from database.connection import Base, engine
-    logger.info("Database module loaded successfully")
-except ImportError as e:
-    logger.error(f"Database module not found: {str(e)}")
-except Exception as e:
-    logger.error(f"Error loading database module: {str(e)}")
-    logger.error(traceback.format_exc())
+# -----------------------------------
+# ASCII Art and Loading Messages
+# -----------------------------------
 
-# Explicitly initialize database after config is available
-try:
-    logger.info("Starting database table initialization...")
-    Base.metadata.create_all(bind=engine)
-    logger.info("Database tables initialized successfully")
-except Exception as e:
-    error_traceback = traceback.format_exc()
-    logger.error(f"Database initialization error: {str(e)}")
-    print(f"DETAILED ERROR TRACEBACK:\n{error_traceback}")
+SWARM_LOGO = """
+   ██████╗    ██╗    ██╗     █████╗    ██████╗    ███╗   ███╗
+  ██╔════╝    ██║    ██║    ██╔══██╗   ██╔══██╗   ████╗ ████║
+  ╚█████╗     ██║ █╗ ██║    ███████║   ██████╔╝   ██╔████╔██║
+   ╚═══██╗    ██║███╗██║    ██╔══██║   ██╔══██╗   ██║╚██╔╝██║
+  ██████╔╝    ╚███╔███╔╝    ██║  ██║   ██║  ██║   ██║ ╚═╝ ██║
+  ╚═════╝      ╚══╝╚══╝     ╚═╝  ╚═╝   ╚═╝  ╚═╝   ╚═╝     ╚═╝
+"""
+
+LOADING_MESSAGES = [
+    "Waking up the AI agents... They're not morning people 🤖☕",
+    "Brewing algorithmic coffee for our digital workforce...",
+    "Teaching the agents to play nice with each other...",
+    "Untangling the neural networks... they got into the spaghetti code again!",
+    "Polishing the digital crystal ball for predictions...",
+    "Feeding the data hamsters that power our analytics...",
+    "Convincing our AI not to take over the world today...",
+    "Sharpening the digital scissors for web scraping...",
+    "Loading digital consciousness... please wait...",
+    "Synchronizing with parallel universes where the code works perfectly...",
+    "Bribing the CPU with extra electrons for better performance...",
+    "Calculating the meaning of life, the universe, and your business strategy...",
+    "Breaking down complex problems into smaller, equally frustrating problems...",
+    "Teaching AI to understand human humor... still working on it!",
+    "Applying machine learning to predict when the coffee machine will break...",
+]
+
+def display_loading_animation(duration=3, message=None):
+    """Display a loading animation with an optional message."""
+    animation = "|/-\\"
+    start_time = time.time()
+    i = 0
+    
+    if not message:
+        message = random.choice(LOADING_MESSAGES)
+    
+    print()  # Empty line for spacing
+    while time.time() - start_time < duration:
+        print(f"{Fore.CYAN}{animation[i % len(animation)]}{Style.RESET_ALL} {Fore.YELLOW}{message}{Style.RESET_ALL}", end="\r")
+        time.sleep(0.1)
+        i += 1
+    print(f"{Fore.GREEN}✓ {message}{Style.RESET_ALL}")
+    print()  # Empty line for spacing
+
+def show_startup_sequence():
+    """Show a fun and informative startup sequence."""
+    print(f"\n{Fore.CYAN}{SWARM_LOGO}{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}")
+    print(f"{Fore.GREEN}Welcome to xSwarm AI Platform{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}\n")
+    
+    display_loading_animation(2, "Initializing system components...")
+    display_loading_animation(1.5, "Loading AI modules and dependencies...")
+    display_loading_animation(1, "Connecting to OpenAI services...")
+    display_loading_animation(1.5, "Preparing web scrapers and data analyzers...")
+    display_loading_animation(1.5, "Setting up agent communication channels...")
+    display_loading_animation(1, "Warming up the neural networks...")
+    display_loading_animation(2, "Checking environment configuration...")
 
 # -----------------------------------
 # Web Scraping and Keyword Analysis
@@ -84,62 +115,6 @@ def _extract_lists_from_text(text: str) -> tuple[str, list]:
         
     return ' '.join(non_list_parts), list_items
 
-
-# Redis initialization
-def initialize_redis():
-    """Initialize Redis connection and integrate with config"""
-    try:
-        from services.redis_manager import RedisManager
-        
-        # Get Redis connection parameters from environment variables
-        redis_host = os.getenv('REDIS_HOST', 'localhost')
-        redis_port = int(os.getenv('REDIS_PORT', '6379'))
-        redis_db = int(os.getenv('REDIS_DB', '0'))
-        redis_password = os.getenv('REDIS_PASSWORD', None)
-        redis_use_ssl = os.getenv('REDIS_USE_SSL', 'False').lower() == 'true'
-        redis_max_connections = int(os.getenv('REDIS_MAX_CONNECTIONS', '10'))
-        redis_socket_timeout = int(os.getenv('REDIS_SOCKET_TIMEOUT', '3'))
-        
-        # Initialize Redis manager with connection pooling
-        redis = RedisManager.get_instance(
-            host=redis_host,
-            port=redis_port,
-            db=redis_db,
-            password=redis_password,
-            ssl=redis_use_ssl,
-            socket_timeout=redis_socket_timeout,
-            socket_keepalive=True,
-            retry_on_timeout=True,
-            max_connections=redis_max_connections
-        )
-        
-        # Test connection
-        if redis.ping():
-            logger.info(f"Redis connected successfully at {redis_host}:{redis_port}")
-            
-            # Attach to config for global access
-            config.redis = redis
-            config.initialize_redis = lambda: True  # Placeholder to avoid re-initialization
-            
-            # Print cache statistics if any exist
-            metrics = redis.get_metrics()
-            if metrics.get('total_requests', 0) > 0:
-                hit_rate = metrics.get('hit_rate', 0)
-                logger.info(f"Redis cache statistics: {hit_rate:.1f}% hit rate from {metrics.get('total_requests', 0)} requests")
-            
-            return True
-        else:
-            logger.warning(f"Redis connection test failed at {redis_host}:{redis_port}")
-            return False
-            
-    except ImportError:
-        logger.warning("Redis manager not available. Install Redis dependencies to enable caching.")
-        return False
-    except Exception as e:
-        logger.error(f"Redis initialization error: {str(e)}")
-        return False
-     
-
 from services.webscraper import WebScraper
 
 from services.keyword_analyzer import KeywordAnalyzer
@@ -174,7 +149,7 @@ from agents.agent_factory import *
 # -----------------------------------
 
 from services.utils.progressmonitor import *
-#from services.business_analyzer import BusinessAnalyzer
+from services.business_analyzer import BusinessAnalyzer
 
 # -----------------------------------
 # Flask Application Setup
@@ -228,7 +203,7 @@ def validate_form_data(project_brief, selected_agents, temperature, max_round):
 
 # Add this new class to your Python code, before the Flask routes
 
-#import backend.socketio.socketio
+import backend.socketio.socketio
 import backend.routes.core
 
 # -----------------------------------
@@ -236,61 +211,30 @@ import backend.routes.core
 # -----------------------------------
 
 if __name__ == "__main__":
+    # Show the startup animation
+    show_startup_sequence()
+    
     # Ensure that the necessary environment variables are set
     missing_vars = []
-    required_vars = [
-        'OPENAI_API_KEY', 
-        'SECRET_KEY', 
-        'ASSISTANT_ID', 
-        'VECTOR_STORE_IDS', 
-        'GOOGLE_API_KEY', 
-        'GOOGLE_SEARCH_ENGINE_ID'
-    ]
+    required_vars = ['OPENAI_API_KEY', 'SECRET_KEY', 'ASSISTANT_ID', 'VECTOR_STORE_IDS', 'GOOGLE_API_KEY', 'GOOGLE_SEARCH_ENGINE_ID']
     
+    print(f"{Fore.CYAN}Checking required environment variables...{Style.RESET_ALL}")
     for var in required_vars:
         if not getattr(config, var):
             missing_vars.append(var)
+            print(f"  {Fore.RED}✗ {var} is missing{Style.RESET_ALL}")
+        else:
+            print(f"  {Fore.GREEN}✓ {var} is set{Style.RESET_ALL}")
     
     if missing_vars:
-        logger.error(f"Missing required environment variables: {', '.join(missing_vars)}")
-        sys.exit(1)
+        print(f"\n{Fore.RED}Error: Missing required environment variables: {', '.join(missing_vars)}{Style.RESET_ALL}")
+        print(f"{Fore.RED}Please check your configuration and try again.{Style.RESET_ALL}")
+        exit(1)
     
-    # Gevent configuration
-    from gevent import monkey
-    monkey.patch_all()
+    print(f"\n{Fore.GREEN}All systems nominal! Starting xSwarm platform...{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}")
+    print(f"{Fore.CYAN}Server starting at: http://0.0.0.0:5000{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}{'=' * 70}{Style.RESET_ALL}\n")
     
-    try:
-        # Additional startup checks
-        logger.info("Starting xSwarm application")
-        logger.info(f"Running on host: 0.0.0.0, port: 5000")
-        
-        # Optional: Initialize critical services
-        try:
-            # Initialize Redis if configured
-            if hasattr(config, 'initialize_redis'):
-                config.initialize_redis()
-        except Exception as redis_error:
-            logger.warning(f"Redis initialization failed: {redis_error}")
-        
-        # Configure server
-        server_options = {
-            'host': '0.0.0.0',
-            'port': 5000,
-            'debug': False,
-            'use_reloader': False
-        }
-        
-        # Startup logging
-        logger.info("Performing pre-startup checks...")
-        
-        # Run the Flask-SocketIO server
-        socketio.run(
-            app, 
-            **server_options
-        )
-    
-    except Exception as startup_error:
-        # Comprehensive error logging
-        logger.error(f"Critical startup error: {startup_error}")
-        logger.error(f"Startup trace: {traceback.format_exc()}")
-        sys.exit(1)
+    # Run the Flask app
+    socketio.run(app, host='0.0.0.0', port=5000, debug=False)
