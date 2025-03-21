@@ -363,8 +363,8 @@ class LibrarianAgent(autogen.AssistantAgent):
                     citation_index += 1
 
         # Convert the final markdown content to HTML.
-        html_output = markdown_to_html(raw_markdown)
-        formatted_item.append(html_output)
+        # html_output = markdown_to_html(raw_markdown)
+        formatted_item.append(raw_markdown)
     
         return formatted_item
 
