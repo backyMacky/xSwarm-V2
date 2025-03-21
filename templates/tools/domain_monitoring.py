@@ -10,7 +10,11 @@ DOMAIN_MONITORING_TEMPLATE = '''
     position: sticky;
     top: 0;
     z-index: 40;
+<<<<<<< HEAD
     backdrop-filter: bluAGr(8px);
+=======
+    backdrop-filter: blur(8px);
+>>>>>>> 8b34bc632d27bc3c2d9b4376aa14f4ef276072df
     background: rgba(255, 255, 255, 0.9);
     padding: 1rem 0;
     transition: all 0.3s ease;

@@ -1351,6 +1351,7 @@ def settings_sources():
     return jsonify({
         "status": "success",
         "settings": result
+<<<<<<< HEAD
     })
 
 
@@ -1377,3 +1378,6 @@ def workflow_builder():
     except Exception as e:
         logging.error(f"Error serving workflow builder: {str(e)}")
         return f"<h1>Error loading workflow builder</h1><p>{str(e)}</p>", 500
+=======
+    })
+>>>>>>> 8b34bc632d27bc3c2d9b4376aa14f4ef276072df
