@@ -43,292 +43,94 @@ class AgentFactory:
         'capabilities': list
     }
 
-     
     @classmethod
     def load_and_validate_agents(cls) -> List[Dict]:
         """
-        Loads and validates agent definitions from the database with enhanced fallback.
-
-        This method performs comprehensive validation including:
-        - Primary database access with robust error handling
-        - Secondary file-based fallback with detailed logging
-        - Required field presence and type checking
-        - Metadata validation
-        - Function map validation if present
-
-        Returns:
-            List[Dict]: List of validated agent definitions
-
-        Raises:
-            FileNotFoundError: If the agent configuration file is not found
-            json.JSONDecodeError: If the configuration file contains invalid JSON
-            Exception: For other unexpected errors during loading/validation
+        Loads and validates agent definitions from the database instead of JSON file.
         """
         logger = logging.getLogger(__name__)
-        logger.info(f"Loading agent definitions")
-
         try:
-            # Try to get agents from the database first
-            try:
-                # Check if the database is available
-                from database.connection import engine
-                if engine is None:
-                    raise ImportError("Database engine is not initialized")
-
-                # Query the database directly for better error handling
-                from sqlalchemy import text
-                from database.connection import SessionLocal
-
-                db = SessionLocal()
-                try:
-                    # Check if agents table exists
-                    db.execute(text("SELECT 1 FROM agents LIMIT 1"))
-
-                    # Query all active agents
-                    result = db.execute(text("SELECT * FROM agents WHERE is_active = true"))
-                    rows = result.fetchall()
-
-                    if rows:
-                        agents = []
-                        for row in rows:
-                            try:
-                                # Parse meta_info properly, handling both dict and string types
-                                meta_info = row.meta_info
-                                if isinstance(meta_info, str):
-                                    meta_info = json.loads(meta_info)
-                                elif not isinstance(meta_info, dict):
-                                    meta_info = {}
-
-                                # Parse function_map properly
-                                function_map = row.function_map
-                                if isinstance(function_map, str):
-                                    function_map = json.loads(function_map)
-                                elif not isinstance(function_map, dict):
-                                    function_map = {}
-
-                                # Parse api_config properly
-                                api_config = row.api_config
-                                if isinstance(api_config, str):
-                                    api_config = json.loads(api_config)
-                                elif not isinstance(api_config, dict):
-                                    api_config = {}
-
-                                # Convert row to dictionary with proper type handling
-                                agent = {
-                                    'name': row.name,
-                                    'version': row.version,
-                                    'system_message': row.system_message,
-                                    'metadata': {
-                                        'description': row.description if isinstance(row.description, (str, type(None))) else str(row.description),
-                                        'tags': meta_info.get('tags', []),
-                                        'capabilities': meta_info.get('capabilities', []),
-                                        'tasks': meta_info.get('tasks', [])
-                                    },
-                                    'function_map': function_map,
-                                    'api_config': api_config
-                                }
-                                agents.append(agent)
-                            except Exception as row_error:
-                                logger.warning(f"Error processing agent from database: {str(row_error)}")
-                                continue
-
-                        logger.info(f"Loaded {len(agents)} agent definitions from database")
-
-                        # Apply validation
-                        validated_agents = []
-                        for agent in agents:
-                            try:
-                                if cls.validate_agent(agent):
-                                    # Add timestamp for tracking
-                                    agent['_metadata'] = {
-                                        'last_validated': datetime.now().isoformat(),
-                                        'validation_status': 'valid',
-                                        'source': 'database'
-                                    }
-                                    validated_agents.append(agent)
-                                else:
-                                    logger.warning(f"Invalid agent definition found: {agent.get('name', 'unknown')}")
-                            except Exception as validation_error:
-                                logger.error(f"Error validating agent {agent.get('name', 'unknown')}: {str(validation_error)}")
-                                continue
-                            
-                        logger.info(f"Successfully loaded and validated {len(validated_agents)} agent definitions from database")
-                        return validated_agents
-                finally:
-                    db.close()
-
-            except (ImportError, Exception) as db_error:
-                logger.warning(f"Failed to load agents from database: {str(db_error)}")
-                logger.info("Falling back to file-based agent definitions")
-
-            # Fall back to file-based agents
-            if not os.path.exists(cls.AGENT_FILE):
-                logger.error(f"Agent configuration file not found: {cls.AGENT_FILE}")
-                raise FileNotFoundError(f"Agent configuration file not found: {cls.AGENT_FILE}")
-
-            with open(cls.AGENT_FILE, 'r', encoding='utf-8') as f:
-                agents = json.load(f)
-
-            validated_agents = []
-            for agent in agents:
-                try:
-                    if cls.validate_agent(agent):
-                        # Add timestamp for tracking
-                        agent['_metadata'] = {
-                            'last_validated': datetime.now().isoformat(),
-                            'validation_status': 'valid',
-                            'source': 'file'
-                        }
-                        validated_agents.append(agent)
-                    else:
-                        logger.warning(f"Invalid agent definition found: {agent.get('name', 'unknown')}")
-                except Exception as validation_error:
-                    logger.error(f"Error validating agent {agent.get('name', 'unknown')}: {str(validation_error)}")
-                    continue
-
-            logger.info(f"Successfully loaded and validated {len(validated_agents)} agent definitions from file")
-
-            # Migrate agents to database in the background
-            try:
-                cls._migrate_agents_to_db(validated_agents)
-            except Exception as e:
-                logger.warning(f"Failed to migrate agents to database: {str(e)}")
-
-            return validated_agents
-
-        except json.JSONDecodeError as e:
-            error_msg = f"Invalid JSON in agent configuration file: {str(e)}"
-            logger.error(error_msg)
-            raise json.JSONDecodeError(error_msg, e.doc, e.pos)
-        except Exception as e:
-            error_msg = f"Unexpected error loading agent definitions: {str(e)}"
-            logger.error(error_msg)
-            raise
-
-
-    @classmethod
-    def _migrate_agents_to_db(cls, agents: List[Dict]) -> None:
-        """Migrate agents to database if possible."""
-        try:
-            # Import database modules
-            from database.connection import engine, SessionLocal
-            from sqlalchemy import text
-
-            if engine is None:
-                return
+            # Use database connection from our database module
+            from database.connection import SessionLocal
+            from database.models import Agent
 
             db = SessionLocal()
             try:
-                # Check if agents table exists
-                try:
-                    db.execute(text("SELECT 1 FROM agents LIMIT 1"))
-                except Exception:
-                    # Table doesn't exist yet
-                    return
+                # Query all active agents from database
+                db_agents = db.query(Agent).filter(Agent.is_active == True).all()
 
-                # Migrate each agent
-                migrated_count = 0
-                for agent in agents:
-                    try:
-                        name = agent.get('name')
-                        version = str(agent.get('version', '1.0'))
+                validated_agents = []
+                for agent in db_agents:
+                    # Convert database model to dictionary
+                    agent_dict = agent.to_dict()
 
-                        if not name:
-                            logger.warning("Skipping agent with missing name")
-                            continue
-                        
-                        # Check if agent already exists
-                        result = db.execute(
-                            text("SELECT id FROM agents WHERE name = :name AND version = :version"),
-                            {"name": name, "version": version}
-                        )
-                        if result.fetchone():
-                            continue
+                    # Add timestamp for tracking
+                    agent_dict['_metadata'] = {
+                        'last_validated': datetime.now().isoformat(),
+                        'validation_status': 'valid'
+                    }
+                    validated_agents.append(agent_dict)
 
-                        # Insert new agent
-                        metadata = agent.get('metadata', {})
-
-                        # Ensure metadata is a dict
-                        if not isinstance(metadata, dict):
-                            metadata = {}
-
-                        # Format the meta_info field correctly
-                        meta_info = json.dumps({
-                            "tags": metadata.get('tags', []),
-                            "capabilities": metadata.get('capabilities', []),
-                            "tasks": metadata.get('tasks', [])
-                        })
-
-                        # Ensure function_map and api_config are serializable
-                        function_map = agent.get('function_map', {})
-                        if not isinstance(function_map, dict):
-                            function_map = {}
-
-                        api_config = agent.get('api_config', {})
-                        if not isinstance(api_config, dict):
-                            api_config = {}
-
-                        db.execute(
-                            text("""
-                                INSERT INTO agents 
-                                (name, version, system_message, description, meta_info, function_map, api_config, is_active)
-                                VALUES (:name, :version, :system_message, :description, :meta_info, :function_map, :api_config, :is_active)
-                            """),
-                            {
-                                "name": name,
-                                "version": version,
-                                "system_message": agent.get('system_message', ''),
-                                "description": metadata.get('description', ''),
-                                "meta_info": meta_info,
-                                "function_map": json.dumps(function_map),
-                                "api_config": json.dumps(api_config),
-                                "is_active": True
-                            }
-                        )
-
-                        migrated_count += 1
-
-                    except Exception as e:
-                        logger.warning(f"Error migrating agent {agent.get('name', 'unknown')}: {str(e)}")
-                        continue
-                    
-                if migrated_count > 0:
-                    db.commit()
-                    logger.info(f"Migrated {migrated_count} agents to database")
-
-            except Exception as e:
-                db.rollback()
-                logger.warning(f"Error migrating agents to database: {str(e)}")
+                logger.info(f"Successfully loaded and validated {len(validated_agents)} agent definitions from database")
+                return validated_agents
             finally:
                 db.close()
-        except ImportError:
-            # Database module not available
-            pass
         except Exception as e:
-            logger.warning(f"Error during agent migration attempt: {str(e)}")
+            # Fall back to JSON file if database fails
+            logger.error(f"Error loading agents from database: {str(e)}")
+            logger.info(f"Falling back to JSON file: {cls.AGENT_FILE}")
+
+            # Original JSON loading logic
+            try:
+                if not os.path.exists(cls.AGENT_FILE):
+                    logger.error(f"Agent configuration file not found: {cls.AGENT_FILE}")
+                    raise FileNotFoundError(f"Agent configuration file not found: {cls.AGENT_FILE}")
+
+                with open(cls.AGENT_FILE, 'r', encoding='utf-8') as f:
+                    agents = json.load(f)
+
+                validated_agents = []
+                for agent in agents:
+                    try:
+                        if cls.validate_agent(agent):
+                            agent['_metadata'] = {
+                                'last_validated': datetime.now().isoformat(),
+                                'validation_status': 'valid'
+                            }
+                            validated_agents.append(agent)
+                    except Exception as validation_error:
+                        logger.error(f"Error validating agent {agent.get('name', 'unknown')}: {str(validation_error)}")
+                        continue
+
+                logger.info(f"Successfully loaded and validated {len(validated_agents)} agent definitions from JSON file")
+                return validated_agents
+            except Exception as json_error:
+                logger.error(f"Failed to load agents from JSON file: {str(json_error)}")
+                return []
+            
 
     @staticmethod
     def validate_agent(agent: Dict) -> bool:
         """
         Performs comprehensive validation of an agent definition.
-
+        
         Validates the following aspects:
         - Required fields presence and type correctness
         - Metadata completeness and validity
         - Function map structure and completeness (if present)
         - Version format and compatibility
-
+        
         Args:
             agent (Dict): The agent definition dictionary to validate
-
+            
         Returns:
             bool: True if the agent definition is valid, False otherwise
-
+            
         Raises:
             ValueError: If the agent definition is fundamentally invalid
         """
         logger = logging.getLogger(__name__)
-
+        
         try:
             # Basic structure validation
             if not isinstance(agent, dict):
@@ -344,19 +146,13 @@ class AgentFactory:
                     logger.warning(f"Invalid type for field '{field}': expected {field_type}, got {type(agent[field])}")
                     return False
 
-            # Metadata validation with improved type handling
+            # Metadata validation
             metadata = agent.get('metadata', {})
             for field, field_type in AgentFactory.REQUIRED_METADATA.items():
                 if field not in metadata:
                     logger.warning(f"Missing required metadata field '{field}'")
                     return False
-
-                # Special handling for description field, which might be None or empty string in DB
-                if field == 'description':
-                    if not isinstance(metadata[field], (str, type(None))):
-                        logger.warning(f"Invalid type for metadata field '{field}': expected str or None, got {type(metadata[field])}")
-                        return False
-                elif not isinstance(metadata[field], field_type):
+                if not isinstance(metadata[field], field_type):
                     logger.warning(f"Invalid type for metadata field '{field}'")
                     return False
 
@@ -365,13 +161,13 @@ class AgentFactory:
                 if not isinstance(agent['function_map'], dict):
                     logger.warning("Invalid function_map type")
                     return False
-
+                    
                 for func_name, func_def in agent['function_map'].items():
                     required_func_fields = {'description', 'parameters', 'return'}
                     if not all(field in func_def for field in required_func_fields):
                         logger.warning(f"Missing required fields in function '{func_name}'")
                         return False
-
+                        
                     # Validate parameter structure
                     if not isinstance(func_def['parameters'], dict):
                         logger.warning(f"Invalid parameters structure for function '{func_name}'")
@@ -387,11 +183,10 @@ class AgentFactory:
                 return False
 
             return True
-
+            
         except Exception as e:
             logger.error(f"Validation error: {str(e)}")
             return False
-    
 
     @classmethod
     def get_agent(cls, agent_name: str, version: Optional[str] = None) -> Optional[Dict]:

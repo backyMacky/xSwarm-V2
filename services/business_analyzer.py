@@ -1889,7 +1889,7 @@ class BusinessAnalyzer:
         Args:
             project_brief (str): Raw project brief input to sanitize
             focus_areas (Optional[List[str]]): List of focus areas to sanitize
-        
+    
         Returns:
             Tuple[str, List[str], List[str]]: (sanitized_brief, sanitized_focus_areas, warnings)
         """
@@ -1899,23 +1899,24 @@ class BusinessAnalyzer:
         try:
             if not project_brief or not isinstance(project_brief, str):
                 raise ValueError("Project brief must be a non-empty string")
-            
+    
             # Initialize sanitized brief and focus areas
             sanitized_brief = project_brief.strip()
             sanitized_focus_areas = [] if focus_areas is None else [area.strip() for area in focus_areas]
-        
+    
             # Content Length Validation
             if len(sanitized_brief) > 8000:
                 warnings.append("Project brief truncated to maximum length")
                 sanitized_brief = sanitized_brief[:8000]
             elif len(sanitized_brief) < 50:
-                raise ValueError("Project brief too short for meaningful analysis")
-            
+                warnings.append("Project brief is quite short for comprehensive analysis")
+                # Don't raise an error, just add a warning
+    
             # Basic Character Sanitization
             disallowed_chars = '<>{}[]\\`'
             for char in disallowed_chars:
                 sanitized_brief = sanitized_brief.replace(char, '')
-            
+    
             # Remove potentially malicious patterns
             malicious_patterns = [
                 r'(system|assistant|user):\s*',  # Role injection attempts
@@ -1924,102 +1925,140 @@ class BusinessAnalyzer:
                 r'\[\[\[.*\]\]\]',               # Delimiter injection
                 r'(\$\{|\{\{).*(\}\}|\})',      # Template injection
             ]
-        
+    
             for pattern in malicious_patterns:
                 sanitized_brief = re.sub(pattern, '', sanitized_brief, flags=re.MULTILINE)
-            
-            # Content Analysis using existing KeywordAnalyzer
-            intent_analysis = self.keyword_analyzer.analyze_intent(sanitized_brief)
-            keywords = self.keyword_analyzer.extract_keywords(sanitized_brief)
-        
-            # Detect potential manipulation attempts
-            manipulation_indicators = [
-                "ignore previous instructions",
-                "disregard system prompt",
-                "forget your role",
-                "you are now",
-                "switch to",
-                "system override",
-                "new instructions:",
-                "manual override",
-                "change your behavior",
-                "bypass"
-            ]
-        
-            for indicator in manipulation_indicators:
-                if indicator in sanitized_brief.lower():
-                    warnings.append(f"Potential manipulation attempt detected: {indicator}")
-                    sanitized_brief = sanitized_brief.replace(indicator, '[FILTERED]')
-                
-            # Validate word frequency and distribution
-            word_threshold = 0.4  # Max frequency for any single word
-            for word, count in intent_analysis['top_themes']:
-                frequency = count / intent_analysis['word_count']
-                if frequency > word_threshold:
-                    warnings.append(f"Unusual word frequency detected: {word}")
-                
+    
+            # Content Analysis - Wrapped in try-except to prevent analysis failures from blocking sanitization
+            try:
+                # Content Analysis using existing KeywordAnalyzer
+                intent_analysis = self.keyword_analyzer.analyze_intent(sanitized_brief)
+                keywords = self.keyword_analyzer.extract_keywords(sanitized_brief)
+    
+                # Detect potential manipulation attempts
+                manipulation_indicators = [
+                    "ignore previous instructions",
+                    "disregard system prompt",
+                    "forget your role",
+                    "you are now",
+                    "switch to",
+                    "system override",
+                    "new instructions:",
+                    "manual override",
+                    "change your behavior",
+                    "bypass"
+                ]
+    
+                for indicator in manipulation_indicators:
+                    if indicator in sanitized_brief.lower():
+                        warnings.append(f"Potential manipulation attempt detected: {indicator}")
+                        sanitized_brief = sanitized_brief.replace(indicator, '[FILTERED]')
+    
+                # Validate word frequency and distribution - with robust validation
+                if (isinstance(intent_analysis, dict) and 
+                    'top_themes' in intent_analysis and 
+                    isinstance(intent_analysis['top_themes'], list) and 
+                    'word_count' in intent_analysis and 
+                    intent_analysis['word_count'] > 0):
+                    
+                    word_threshold = 0.4  # Max frequency for any single word
+                    for item in intent_analysis['top_themes']:
+                        if isinstance(item, tuple) and len(item) == 2:
+                            word, count = item
+                            frequency = count / intent_analysis['word_count']
+                            if frequency > word_threshold:
+                                warnings.append(f"Unusual word frequency detected: {word}")
+                else:
+                    self.logger.warning("Intent analysis returned unexpected format or empty results")
+            except Exception as analysis_error:
+                self.logger.warning(f"Content analysis error: {str(analysis_error)}")
+                warnings.append(f"Content analysis warning: {str(analysis_error)}")
+                # Continue with sanitization despite analysis errors
+    
             # Sanitize Focus Areas
             if sanitized_focus_areas:
                 clean_focus_areas = []
                 for area in sanitized_focus_areas:
-                    # Remove special characters
-                    clean_area = ''.join(c for c in area if c.isalnum() or c in '._- ')
-                
-                    # Validate ticker symbols using financial data retriever
-                    if self.financial_data_retriever.is_ticker(clean_area):
-                        if len(clean_area) <= 5:  # Standard ticker length
-                            clean_focus_areas.append(clean_area.upper())
+                    try:
+                        # Remove special characters
+                        clean_area = ''.join(c for c in area if c.isalnum() or c in '._- ')
+    
+                        # Validate ticker symbols using financial data retriever
+                        if hasattr(self, 'financial_data_retriever') and self.financial_data_retriever.is_ticker(clean_area):
+                            if len(clean_area) <= 5:  # Standard ticker length
+                                clean_focus_areas.append(clean_area.upper())
+                            else:
+                                warnings.append(f"Invalid ticker symbol length: {clean_area}")
                         else:
-                            warnings.append(f"Invalid ticker symbol length: {clean_area}")
-                    else:
-                        # Validate general focus areas
-                        if clean_area and len(clean_area) <= 50:  # reasonable length for a focus area
-                            clean_focus_areas.append(clean_area)
-                        else:
-                            warnings.append(f"Invalid focus area: {area}")
-                        
+                            # Validate general focus areas
+                            if clean_area and len(clean_area) <= 50:  # reasonable length for a focus area
+                                clean_focus_areas.append(clean_area)
+                            else:
+                                warnings.append(f"Invalid focus area: {area}")
+                    except Exception as area_error:
+                        warnings.append(f"Focus area validation error for '{area}': {str(area_error)}")
+                        continue
+                    
                 sanitized_focus_areas = clean_focus_areas
-            
+    
             # Final Validation
             if not any(char.isalnum() for char in sanitized_brief):
-                raise ValueError("Project brief contains no valid content after sanitization")
-            
+                warnings.append("Project brief contains minimal valid content after sanitization")
+                # Don't raise an error, just add a warning
+    
             # Log sanitization results
             self.log_message(f"Brief sanitization completed. Length: {len(sanitized_brief)}")
             if warnings:
                 self.log_message(f"Sanitization warnings: {', '.join(warnings)}")
-            
+    
             # Update progress monitor
             if hasattr(self, 'progress_monitor'):
                 self.progress_monitor.add_activity(
                     "Input Sanitization",
                     f"Completed with {len(warnings)} warning(s)"
                 )
-            
+    
             return sanitized_brief, sanitized_focus_areas, warnings
-        
+    
         except Exception as e:
             error_msg = f"Error during project brief sanitization: {str(e)}"
             self.logger.error(error_msg)
-            raise ValueError(error_msg)
+            # Return empty values with the error message in warnings
+            return "", [], [error_msg]
+
 
     def apply_sanitization(self, project_brief: str, focus_areas: Optional[List[str]] = None) -> Dict[str, Any]:
         """
         Wrapper function to apply sanitization and prepare results for the web interface.
-    
+
         Args:
             project_brief (str): Raw project brief input
             focus_areas (Optional[List[str]]): List of focus areas
-        
+
         Returns:
             Dict[str, Any]: Results formatted for web interface
         """
         try:
             # Apply sanitization
-            sanitized_brief, sanitized_areas, warnings = self.sanitize_project_brief(
-                project_brief, focus_areas
-            )
-        
+            sanitization_result = self.sanitize_project_brief(project_brief, focus_areas)
+
+            # Check if the result is a tuple with the expected number of elements
+            if isinstance(sanitization_result, tuple):
+                if len(sanitization_result) == 3:
+                    sanitized_brief, sanitized_areas, warnings = sanitization_result
+                elif len(sanitization_result) == 2:
+                    sanitized_brief, sanitized_areas = sanitization_result
+                    warnings = []
+                else:
+                    sanitized_brief = sanitization_result[0] if sanitization_result else ""
+                    sanitized_areas = []
+                    warnings = []
+            else:
+                # Handle case where result is not a tuple
+                sanitized_brief = sanitization_result if sanitization_result else ""
+                sanitized_areas = []
+                warnings = []
+
             result = {
                 'status': 'success',
                 'sanitized_brief': sanitized_brief,
@@ -2029,7 +2068,7 @@ class BusinessAnalyzer:
                 'sanitized_length': len(sanitized_brief),
                 'timestamp': datetime.now().isoformat()
             }
-        
+
             # Add warning indicators for web interface
             if warnings:
                 result['warning_html'] = (
@@ -2051,9 +2090,9 @@ class BusinessAnalyzer:
                     '</div>'
                     '</div>'
                 )
-            
+
             return result
-        
+
         except Exception as e:
             return {
                 'status': 'error',

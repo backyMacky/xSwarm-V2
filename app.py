@@ -1,15 +1,9 @@
-﻿# import ssl
+﻿ 
 import time
 import random
 from colorama import init, Fore, Back, Style
 
-#if not hasattr(ssl, 'wrap_socket'):
-#    #ssl.wrap_socket = ssl.SSLSocket
-#import eventlet.green.thread as green_thread
-#if not hasattr(green_thread, 'daemon_threads_allowed'):
-#    green_thread.daemon_threads_allowed = True  # or set it to a suitable default value
-#import eventlet
-#eventlet.monkey_patch()
+ 
 
 # Initialize colorama for cross-platform colored terminal output
 init()
@@ -211,6 +205,22 @@ import backend.routes.core
 # -----------------------------------
 
 if __name__ == "__main__":
+    # Initialize the database
+    from database.connection import init_db
+    try:
+        init_db()
+        print(f"{Fore.GREEN}Database initialized successfully{Style.RESET_ALL}")
+    except Exception as e:
+        print(f"{Fore.RED}Error initializing database: {str(e)}{Style.RESET_ALL}")
+    
+    # Initialize Redis cache hooks if Redis is enabled
+    from database.cache_hooks import setup_cache_invalidation_hooks
+    try:
+        setup_cache_invalidation_hooks()
+        print(f"{Fore.GREEN}Cache invalidation hooks set up successfully{Style.RESET_ALL}")
+    except Exception as e:
+        print(f"{Fore.RED}Could not set up cache invalidation hooks: {str(e)}{Style.RESET_ALL}")
+    
     # Show the startup animation
     show_startup_sequence()
     

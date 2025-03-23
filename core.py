@@ -5,7 +5,6 @@
 # -----------------------------
 # Core Flask and Extensions
 # -----------------------------
-from venv import logger
 from flask import (
     Flask, request, render_template_string, flash, jsonify, send_file, session,
     redirect, url_for, render_template, make_response, send_from_directory
@@ -71,7 +70,6 @@ import traceback
 # Domain Monitoring and Templating
 # -----------------------------
 from typing_extensions import override
-from services.redis_manager import RedisManager
 from templates.tools.domain_monitoring import DOMAIN_MONITORING_TEMPLATE
 
 # -----------------------------
@@ -79,63 +77,6 @@ from templates.tools.domain_monitoring import DOMAIN_MONITORING_TEMPLATE
 # -----------------------------
 import autogen
 
-# -----------------------------
-# Database Initialization
-# -----------------------------
-try:
-    import sys
-    import os
-    
-    # Add project root to path to ensure correct imports
-    project_root = os.path.dirname(os.path.abspath(__file__))
-    if project_root not in sys.path:
-        sys.path.insert(0, project_root)
-    
-    # Now import database modules but don't initialize yet
-    from database.connection import get_db, engine, Base
-    from database.models import User, Analysis, ApiLog, CacheEntry, SystemSetting
-    from database.settings_manager import SettingsManager
-    
-    # We'll initialize the database later in app.py, not here
-    logger.info("Database modules imported successfully")
-    
-except ImportError as e:
-    logger.warning(f"Database modules not found: {str(e)}. Database functionality will be disabled.")
-except Exception as e:
-    logger.error(f"Database initialization error: {str(e)}")
-    
-
-# Settings interface for backward compatibility
-class Settings:
-    """
-    Settings interface that provides backward compatibility with Config class.
-    Uses the database-backed SettingsManager for configuration values.
-    
-    This class provides a transition layer between file-based Config and 
-    database-backed SettingsManager.
-    """
-    
-    @staticmethod
-    def get(key, default=None, type_hint=None):
-        """Get a configuration value from database settings."""
-        try:
-            return SettingsManager.get(key, default, type_hint)
-        except (NameError, ImportError):
-            # Fall back to Config if SettingsManager is not available
-            config = Config()
-            return getattr(config, key, default)
-    
-    @staticmethod
-    def set(key, value, user_id=None):
-        """Set a configuration value in database settings."""
-        try:
-            return SettingsManager.set(key, value, user_id)
-        except (NameError, ImportError):
-            # Fall back to in-memory update if SettingsManager is not available
-            logger.warning(f"SettingsManager not available, setting {key} only in memory")
-            setattr(Config, key, value)
-            return True
-        
 # -----------------------------
 # Ensure Required Directories Exist
 # -----------------------------
@@ -184,7 +125,7 @@ class Config:
     WEB_SEARCH_ENABLED: bool = True
     FINANCIAL_API_ENABLED: bool = True
     INCLUDE_CITATIONS: bool = False
-    LIBRARIAN_ENABLED: bool = False
+    LIBRARIAN_ENABLED: bool = True
     FORCE_DEFAULTS: bool = False
 
     KEYWORD_EXTRACTION_METHOD: str = "combined"
@@ -278,11 +219,33 @@ class Config:
         """Initialize additional attributes after dataclass initialization"""
         self.settings_cache = {}  # Store settings per IP
         self.settings_ttl = timedelta(hours=160)  # Settings validity period
-
+    
         # Ensure MODEL is always available
         if not hasattr(self, 'MODEL'):
             self.MODEL = Config.MODEL
-
+    
+        # Initialize Redis if enabled
+        self.redis = None
+        try:
+            from services.redis_manager import RedisManager
+            redis_enabled = os.getenv('REDIS_ENABLED', 'False').lower() == 'true'
+            if redis_enabled:
+                self.redis = RedisManager.get_instance(
+                    host=os.getenv('REDIS_HOST', 'localhost'),
+                    port=int(os.getenv('REDIS_PORT', '6379')),
+                    db=int(os.getenv('REDIS_DB', '0')),
+                    password=os.getenv('REDIS_PASSWORD', None)
+                )
+                if self.redis and self.redis.ping():
+                    logging.info("Redis cache initialized successfully")
+                else:
+                    logging.warning("Redis connection failed, falling back to file-based cache")
+                    self.redis = None
+        except ImportError:
+            logging.warning("Redis manager not available, skipping Redis initialization")
+        except Exception as e:
+            logging.error(f"Error initializing Redis: {str(e)}")
+    
         # If FORCE_DEFAULTS is True, overwrite the configuration with the default values
         if self.FORCE_DEFAULTS:
             self.__dict__.update({
@@ -297,75 +260,12 @@ class Config:
             })
 
 
-    def initialize_redis(self):
-        """Initialize Redis connection from environment variables"""
-        redis_host = os.getenv('REDIS_HOST', 'localhost')
-        redis_port = int(os.getenv('REDIS_PORT', '6379'))
-        redis_db = int(os.getenv('REDIS_DB', '0'))
-        redis_password = os.getenv('REDIS_PASSWORD', None)
-
-        # Initialize Redis manager
-        try:
-            self.redis = RedisManager.get_instance(
-                host=redis_host,
-                port=redis_port,
-                db=redis_db,
-                password=redis_password,
-                socket_timeout=3,
-                socket_keepalive=True
-            )
-            if self.redis.ping():
-                logger.info(f"Redis connected successfully at {redis_host}:{redis_port}")
-                return True
-            else:
-                logger.warning(f"Redis connection test failed at {redis_host}:{redis_port}")
-                return False
-        except Exception as e:
-            logger.error(f"Redis initialization error: {str(e)}")
-            self.redis = None
-            return False        
-
-    def test_redis_on_startup():
-        if hasattr(config, 'redis') and config.redis:
-            redis = config.redis
-            logger.info("Testing Redis connection...")
-
-            # Test basic operations
-            connected = redis.ping()
-            logger.info(f"Redis connection: {'SUCCESSFUL' if connected else 'FAILED'}")
-
-            if connected:
-                # Test cache operations
-                test_key = "startup:test"
-                test_data = {"test": True, "timestamp": datetime.now().isoformat()}
-
-                redis.set(test_key, test_data, ttl=60)
-                data, hit = redis.get(test_key)
-
-                logger.info(f"Redis test - Set and Get: {'SUCCESS' if hit else 'FAILED'}")
-                logger.info(f"Redis test data: {data}")
-
-                # Clean up
-                redis.invalidate(test_key)
-        else:
-            logger.warning("Redis is not configured or not available")
- 
- 
     def get_client_settings(self, client_ip: str) -> Dict:
-        """Get settings for specific client IP with Redis caching"""
+        """Get settings for specific client IP"""
         if self.FORCE_DEFAULTS:
             return self._get_default_settings()
-        
-        # Try to get from Redis cache first if available
-        if hasattr(self, 'redis') and self.redis:
-            cache_key = self.redis.generate_key('client_settings', client_ip)
-            cached_settings, hit = self.redis.get(cache_key)
-            
-            if hit and cached_settings:
-                logger.debug(f"Retrieved client settings from Redis cache for {client_ip}")
-                return cached_settings
-        
-        # Try loading from disk if not in Redis
+    
+        # Try loading from disk first
         ip_hash = hashlib.md5(client_ip.encode()).hexdigest()
         settings_file = os.path.join('user_settings', f'{ip_hash}-{client_ip}.json')
     
@@ -376,13 +276,6 @@ class Config:
                     # Check if settings haven't expired
                     saved_time = datetime.fromisoformat(saved.get('timestamp', '2000-01-01'))
                     if datetime.now() - saved_time < self.settings_ttl:
-                        # Store in Redis for next time if Redis available
-                        if hasattr(self, 'redis') and self.redis:
-                            self.redis.set(
-                                cache_key, 
-                                saved.get('settings', self._get_default_settings()),
-                                data_type='user_settings'
-                            )
                         return saved.get('settings', self._get_default_settings())
         except Exception as e:
             logging.error(f"Error reading settings file: {str(e)}")
@@ -390,9 +283,8 @@ class Config:
         # Return defaults if no valid settings found
         return self._get_default_settings()
     
-    
     def save_client_settings(self, client_ip: str, settings: Dict):
-        """Save settings for specific client IP with Redis caching"""
+        """Save settings for specific client IP"""
         if self.FORCE_DEFAULTS:
             return
         
@@ -411,59 +303,18 @@ class Config:
             }
             with open(settings_file, 'w', encoding='utf-8') as f:
                 json.dump(save_data, f, indent=2)
-                
-            # Save to Redis if available
-            if hasattr(self, 'redis') and self.redis:
-                cache_key = self.redis.generate_key('client_settings', client_ip)
-                self.redis.set(cache_key, settings, data_type='user_settings')
         except Exception as e:
             logging.error(f"Error saving settings: {str(e)}")
-
-
+    
     def update_settings(self, settings: Dict):
-        """
-        Update configuration settings with more comprehensive validation
-        """
+        """Update configuration settings"""
         if not self.FORCE_DEFAULTS:
-            # Web Search Configuration
-            self.WEB_SEARCH_ENABLED = settings.get(
-                'web_search_enabled', 
-                self.WEB_SEARCH_ENABLED
-            )
-            
-            # Financial API Configuration
-            self.FINANCIAL_API_ENABLED = settings.get(
-                'financial_api_enabled', 
-                self.FINANCIAL_API_ENABLED
-            )
-            
-            # Citation Configuration
-            self.INCLUDE_CITATIONS = settings.get(
-                'include_citations', 
-                self.INCLUDE_CITATIONS
-            )
-            
-            # Librarian Agent Configuration
-            self.LIBRARIAN_ENABLED = settings.get(
-                'librarian_enabled', 
-                self.LIBRARIAN_ENABLED
-            )
-            
-            # Temperature and Model Settings
-            self.TEMPERATURE = float(settings.get(
-                'temperature', 
-                self.TEMPERATURE
-            ))
-            
-            self.MODEL = settings.get(
-                'model', 
-                self.MODEL
-            )
-            
-            # Update max rounds with validation
-            max_round = int(settings.get('max_round', self.MAX_ROUND))
-            self.MAX_ROUND = min(max_round, 10)  # Enforce maximum limit
-
+            self.TEMPERATURE = settings.get('temperature', self.TEMPERATURE)
+            self.MAX_ROUND = settings.get('max_round', self.MAX_ROUND)
+            self.WEB_SEARCH_ENABLED = settings.get('web_search_enabled', self.WEB_SEARCH_ENABLED)
+            self.FINANCIAL_API_ENABLED = settings.get('financial_api_enabled', self.FINANCIAL_API_ENABLED)
+            self.INCLUDE_CITATIONS = settings.get('include_citations', self.INCLUDE_CITATIONS)
+            self.LIBRARIAN_ENABLED = settings.get('librarian_enabled', self.LIBRARIAN_ENABLED)
 
     def _get_default_settings(self) -> Dict:
         """Get default settings"""

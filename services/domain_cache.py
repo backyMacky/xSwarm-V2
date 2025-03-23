@@ -128,11 +128,25 @@ class DomainCache:
             self.logger.error(f"Error saving {filepath}: {str(e)}")
 
     def get_domain_category(self, domain: str) -> str:
-        """Categorize domain as trusted, blocked, or unknown."""
-        if self.domain_manager:
-            domain_obj = self.domain_manager.get_domain(domain)
-            if domain_obj:
-                return domain_obj.category
+        """Categorize domain as trusted, blocked, or unknown using database."""
+        try:
+            from database.connection import SessionLocal
+            from database.models import Domain as DomainModel
+            
+            db = SessionLocal()
+            try:
+                db_domain = db.query(DomainModel).filter(DomainModel.domain_name == domain).first()
+                
+                if db_domain:
+                    if db_domain.is_trusted:
+                        return 'trusted'
+                    elif db_domain.is_blocked:
+                        return 'blocked'
+                    return 'unknown'
+            finally:
+                db.close()
+        except Exception as e:
+            self.logger.error(f"Error getting domain category from database: {str(e)}")
         
         # Fallback to config-based categorization
         if domain in self.config.SCRAPER_TRUSTED_DOMAINS:
@@ -140,6 +154,7 @@ class DomainCache:
         if domain in self.config.SCRAPER_BLOCKED_DOMAINS:
             return 'blocked'
         return 'unknown'
+
 
     def is_allowed(self, url: str) -> tuple[bool, str]:
         """

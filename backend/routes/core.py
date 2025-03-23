@@ -2,7 +2,7 @@ from pydoc import text
 from core import *
 from backend.app import *
 from agents.agent_factory import AgentFactory
-from database.connection import get_pool_status
+from database.connection import get_db, get_pool_status
 from database.settings_manager import UnifiedSettings
 from templates.tools.html_template import *
 from services.business_analyzer import BusinessAnalyzer

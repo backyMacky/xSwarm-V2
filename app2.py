@@ -102,6 +102,7 @@ async def health_check_task():
             logger.error(f"Health check error: {str(e)}")
         await asyncio.sleep(300)  # Run every 5 minutes
 
+
 async def start_server(host='127.0.0.1', port=5000, debug=False):
     """Start the server with WebSocket support."""
     try:
@@ -109,9 +110,27 @@ async def start_server(host='127.0.0.1', port=5000, debug=False):
             logger.error("Server initialization failed - exiting")
             sys.exit(1)
 
-        # Import and setup routes
-        from coreroutes import setup_routes
-        setup_routes(app, sio)
+        # Import routes from the correct location
+        try:
+            # Method 1: Import the route setup function if it exists
+            from backend.routes.core import setup_routes
+            setup_routes(app, sio)
+            logger.info("Routes set up using backend.routes.core.setup_routes")
+        except (ImportError, AttributeError):
+            # Method 2: If setup_routes doesn't exist, import all routes
+            from backend.routes.core import setup_routes
+            logger.info("Routes imported from backend.routes.core")
+            
+            # Set up SocketIO events if not already defined
+            if not hasattr(sio, 'handlers') or 'connect' not in sio.handlers.get('/', {}):
+                @sio.event
+                async def connect(sid, environ):
+                    logger.info(f"Client connected: {sid}")
+                    return {'status': 'connected'}
+                
+                @sio.event
+                async def disconnect(sid):
+                    logger.info(f"Client disconnected: {sid}")
 
         # Configure Hypercorn for production behind Nginx
         config = HyperConfig()
@@ -130,6 +149,7 @@ async def start_server(host='127.0.0.1', port=5000, debug=False):
     except Exception as e:
         logger.error(f"Server startup failed: {str(e)}")
         sys.exit(1)
+
 
 async def shutdown(loop, sig=None):
     """Handle graceful shutdown of the application."""
