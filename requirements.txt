@@ -17,7 +17,7 @@ flask-cors>=3.0.0
 flask_socketio==5.3.4
 flask_talisman>=1.0.0
 flask_limiter>=2.0.0
-eventlet==0.33.0
+eventlet==0.40.3
 gunicorn==23.0.0
 httpx==0.28.0
 idna==3.10
