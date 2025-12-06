@@ -39,7 +39,7 @@ requests==2.32.3
 soupsieve==2.6
 tinycss2==1.4.0
 typing_extensions==4.12.2
-urllib3==2.2.3
+urllib3==2.6.0
 wcwidth==0.2.13
 yarg==0.1.9
 dnspython<2.3.0
